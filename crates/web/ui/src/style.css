@@ -892,6 +892,54 @@ button[aria-busy="true"] {
   font-variant-numeric: tabular-nums;
 }
 
+.group-link {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.group-link h2 {
+  transition: color var(--fade);
+}
+
+.group-link.muted h2 {
+  color: var(--text-2);
+}
+
+.group-link:hover h2 {
+  color: var(--accent);
+}
+
+.subgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.subgroup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+
+.subgroup-link {
+  font: 500 13px / 1.2 var(--mono);
+  color: var(--text-2);
+  transition: color var(--fade);
+}
+
+.subgroup-link:hover {
+  color: var(--accent);
+}
+
+.subgroup-count {
+  font: 12px / 1 var(--mono);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .blocker-head-main {
   display: flex;
   align-items: center;

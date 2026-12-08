@@ -38,6 +38,71 @@ function sortByUrgency(a: Task, b: Task): number {
   return a.created_at.localeCompare(b.created_at);
 }
 
+interface ProjectBucket<T> {
+  key: string;
+  label: string;
+  href: string;
+  hideProject: string;
+  items: T[];
+}
+
+function groupByFirstSubpath<T extends { project_path: string | null }>(
+  items: T[],
+  basePath: string | null,
+): { direct: T[]; subprojects: ProjectBucket<T>[] } {
+  const direct: T[] = [];
+  const map = new Map<string, ProjectBucket<T>>();
+  const prefix = basePath ? `${basePath}/` : "";
+
+  for (const item of items) {
+    const p = item.project_path;
+    if (basePath === null) {
+      if (!p) {
+        direct.push(item);
+        continue;
+      }
+      const slash = p.indexOf("/");
+      const seg = slash === -1 ? p : p.slice(0, slash);
+      let bucket = map.get(seg);
+      if (!bucket) {
+        bucket = {
+          key: seg,
+          label: seg,
+          href: routeHref({ kind: "project", path: seg }),
+          hideProject: seg,
+          items: [],
+        };
+        map.set(seg, bucket);
+      }
+      bucket.items.push(item);
+    } else {
+      if (!p || p === basePath || !p.startsWith(prefix)) {
+        direct.push(item);
+        continue;
+      }
+      const rest = p.slice(prefix.length);
+      const slash = rest.indexOf("/");
+      const seg = slash === -1 ? rest : rest.slice(0, slash);
+      const fullPath = `${basePath}/${seg}`;
+      let bucket = map.get(fullPath);
+      if (!bucket) {
+        bucket = {
+          key: fullPath,
+          label: seg,
+          href: routeHref({ kind: "project", path: fullPath }),
+          hideProject: fullPath,
+          items: [],
+        };
+        map.set(fullPath, bucket);
+      }
+      bucket.items.push(item);
+    }
+  }
+
+  const subprojects = [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
+  return { direct, subprojects };
+}
+
 interface RowProps {
   task: Task;
   today: string;
@@ -411,6 +476,93 @@ export function TaskViews({
       );
     }
 
+    const renderSubgroupedTasks = (
+      list: Task[],
+      opts?: { showIceboxBadge?: boolean; showWaitDate?: boolean },
+    ) => {
+      if (projectPath === null) {
+        return <div class="task-list">{list.map((t) => renderRow(t, { hideProject: null, ...opts }))}</div>;
+      }
+      const { direct, subprojects } = groupByFirstSubpath(list, projectPath);
+      if (subprojects.length === 0) {
+        return (
+          <div class="task-list">
+            {direct.map((t) => renderRow(t, { hideProject: projectPath, ...opts }))}
+          </div>
+        );
+      }
+      return (
+        <div class="subgroups">
+          {direct.length > 0 && (
+            <div class="task-list">
+              {direct.map((t) => renderRow(t, { hideProject: projectPath, ...opts }))}
+            </div>
+          )}
+          {subprojects.map((sub) => (
+            <div class="subgroup" key={sub.key}>
+              <div class="subgroup-head">
+                <a href={sub.href} class="subgroup-link">
+                  {sub.label}
+                </a>
+                <span class="subgroup-count">{sub.items.length}</span>
+              </div>
+              <div class="task-list">
+                {sub.items.map((t) => renderRow(t, { hideProject: sub.hideProject, ...opts }))}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    const renderSubgroupedMirrors = (list: MirroredItem[]) => {
+      if (projectPath === null) {
+        return (
+          <div class="task-list">
+            {list.map((m) => (
+              <MirrorRow key={m.id} item={m} today={today} hideProject={null} onOpen={onOpenMirror} />
+            ))}
+          </div>
+        );
+      }
+      const { direct, subprojects } = groupByFirstSubpath(list, projectPath);
+      if (subprojects.length === 0) {
+        return (
+          <div class="task-list">
+            {direct.map((m) => (
+              <MirrorRow key={m.id} item={m} today={today} hideProject={projectPath} onOpen={onOpenMirror} />
+            ))}
+          </div>
+        );
+      }
+      return (
+        <div class="subgroups">
+          {direct.length > 0 && (
+            <div class="task-list">
+              {direct.map((m) => (
+                <MirrorRow key={m.id} item={m} today={today} hideProject={projectPath} onOpen={onOpenMirror} />
+              ))}
+            </div>
+          )}
+          {subprojects.map((sub) => (
+            <div class="subgroup" key={sub.key}>
+              <div class="subgroup-head">
+                <a href={sub.href} class="subgroup-link">
+                  {sub.label}
+                </a>
+                <span class="subgroup-count">{sub.items.length}</span>
+              </div>
+              <div class="task-list">
+                {sub.items.map((m) => (
+                  <MirrorRow key={m.id} item={m} today={today} hideProject={sub.hideProject} onOpen={onOpenMirror} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    };
+
     return (
       <div class="groups">
         {ready.length > 0 && (
@@ -419,9 +571,7 @@ export function TaskViews({
               <h2>Ready</h2>
               <span class="group-count">{ready.length}</span>
             </div>
-            <div class="task-list">
-              {ready.map((t) => renderRow(t, { hideProject: projectPath }))}
-            </div>
+            {renderSubgroupedTasks(ready)}
           </section>
         )}
 
@@ -431,9 +581,7 @@ export function TaskViews({
               <h2>Waiting &amp; Blocked</h2>
               <span class="group-count">{waitingOrBlocked.length}</span>
             </div>
-            <div class="task-list">
-              {waitingOrBlocked.map((t) => renderRow(t, { hideProject: projectPath, showWaitDate: true }))}
-            </div>
+            {renderSubgroupedTasks(waitingOrBlocked, { showWaitDate: true })}
           </section>
         )}
 
@@ -443,11 +591,7 @@ export function TaskViews({
               <h2>GitHub</h2>
               <span class="group-count">{scopedMirrors.length}</span>
             </div>
-            <div class="task-list">
-              {scopedMirrors.map((m) => (
-                <MirrorRow key={m.id} item={m} today={today} hideProject={projectPath} onOpen={onOpenMirror} />
-              ))}
-            </div>
+            {renderSubgroupedMirrors(scopedMirrors)}
           </section>
         )}
 
@@ -464,11 +608,7 @@ export function TaskViews({
               </span>
               <span class="group-count">{icebox.length}</span>
             </button>
-            {showProjectIcebox && (
-              <div class="task-list">
-                {icebox.map((t) => renderRow(t, { hideProject: projectPath, showIceboxBadge: true }))}
-              </div>
-            )}
+            {showProjectIcebox && renderSubgroupedTasks(icebox, { showIceboxBadge: true })}
           </section>
         )}
       </div>
@@ -483,33 +623,34 @@ export function TaskViews({
       if (items.length === 0) {
         return <EmptyState title="All caught up" note="Nothing actionable right now." />;
       }
-      const overdue = items.filter((t) => t.due && diffDays(t.due, today) < 0);
-      const dueToday = items.filter((t) => t.due && diffDays(t.due, today) === 0);
-      const upcoming = items.filter((t) => t.due && diffDays(t.due, today) > 0);
-      const anytime = items.filter((t) => !t.due);
-
-      const sections: { title: string; items: Task[]; tone?: string }[] = [
-        { title: "Overdue", items: overdue, tone: "overdue" },
-        { title: "Today", items: dueToday, tone: "today" },
-        { title: "Upcoming", items: upcoming },
-        { title: "Anytime", items: anytime },
-      ].filter((s) => s.items.length > 0);
-
-      if (sections.length === 1 && sections[0].title === "Anytime") {
-        return <div class="task-list">{anytime.map((t) => renderRow(t))}</div>;
-      }
+      const { direct, subprojects } = groupByFirstSubpath(items, null);
 
       return (
         <div class="groups">
-          {sections.map((sec) => (
-            <section class="group" key={sec.title}>
-              <div class={`group-head ${sec.tone ?? ""}`}>
-                <h2>{sec.title}</h2>
-                <span class="group-count">{sec.items.length}</span>
+          {subprojects.map((bucket) => (
+            <section class="group" key={bucket.key}>
+              <div class="group-head">
+                <a href={bucket.href} class="group-link">
+                  <h2>{bucket.label}</h2>
+                </a>
+                <span class="group-count">{bucket.items.length}</span>
               </div>
-              <div class="task-list">{sec.items.map((t) => renderRow(t))}</div>
+              <div class="task-list">
+                {bucket.items.map((t) => renderRow(t, { hideProject: bucket.hideProject }))}
+              </div>
             </section>
           ))}
+          {direct.length > 0 && (
+            <section class="group" key="__none__">
+              <div class="group-head">
+                <a href="/no-project" class="group-link muted">
+                  <h2>No project</h2>
+                </a>
+                <span class="group-count">{direct.length}</span>
+              </div>
+              <div class="task-list">{direct.map((t) => renderRow(t))}</div>
+            </section>
+          )}
         </div>
       );
     }
