@@ -13,6 +13,9 @@ hop is a personal task server that holds every task and project in one place, hi
 | `api` | Shared JSON types, Ed25519 key parsing and request signing |
 | `server` | `hop-server` (container): SQLite store, HTTP API, live updates, mirrors and `psst` notifications |
 | `cli` | `hop`: terminal client and machine-readable interface for agents |
+| `web` | `hop-web` (container): passkey auth, device pairing, upstream proxy and embedded Preact UI |
+
+The web app's front end is Preact and TypeScript in `crates/web/ui/`, built with bun. `rust-embed` compiles `ui/dist/` into the binary, so build the UI (`bun run build` there) before building or testing the `web` crate.
 
 ## Security
 

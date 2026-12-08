@@ -1,0 +1,42 @@
+export type TaskStatus = "open" | "done" | "icebox";
+export type ViewKind = "inbox" | "ready" | "due" | "waiting" | "blocked" | "icebox" | "done" | "all";
+
+export interface Task {
+  id: string;
+  title: string;
+  body: string | null;
+  status: TaskStatus;
+  project_id: string | null;
+  project_path: string | null;
+  due: string | null;
+  wait_until: string | null;
+  recurrence: string | null;
+  depends_on: string[];
+  blocked_by: string[];
+  ready: boolean;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface Project {
+  id: string;
+  path: string;
+  archived: boolean;
+  created_at: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  acts: boolean;
+  created_at: string;
+}
+
+export interface MeResponse {
+  device: {
+    id: string;
+    name: string;
+    acts: boolean;
+  };
+}

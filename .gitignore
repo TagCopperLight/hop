@@ -1,2 +1,4 @@
 /target
 __pycache__/
+/crates/web/ui/node_modules
+/crates/web/ui/dist
