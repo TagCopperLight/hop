@@ -50,7 +50,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/api/projects", get(proxy_api).post(proxy_api))
         .route("/api/projects/{id}", axum::routing::patch(proxy_api))
-        .route("/api/mirrors", get(proxy_api))
+        .route("/api/mirrors", get(proxy_api).patch(proxy_api))
         .with_state(app)
 }
 
@@ -401,9 +401,6 @@ async fn delete_device(
     let device = require_session(&app, &headers)?;
     if !device.acts {
         return Err(ApiError::forbidden("read-only device"));
-    }
-    if device.id == id {
-        return Err(ApiError::bad_request("cannot revoke current device"));
     }
     let deleted = app.store.lock().unwrap().delete_device(id)?;
     if !deleted {

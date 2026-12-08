@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, ensure};
 use hop_api::{
     CompleteTaskResponse, CreateTask, MirroredItem, Project, Recurrence, Task, TaskStatus,
-    UpdateProject, UpdateTask, ViewKind, normalize_project_path, parse_date,
+    UpdateMirror, UpdateProject, UpdateTask, ViewKind, normalize_project_path, parse_date,
 };
 use jiff::civil::Date;
 use jiff::{Timestamp, tz::Offset};
@@ -104,6 +104,14 @@ impl Store {
                  project_path TEXT,
                  updated_at TEXT NOT NULL,
                  synced_at TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS mirror_meta (
+                 mirror_id TEXT PRIMARY KEY,
+                 project_override INTEGER NOT NULL DEFAULT 0,
+                 project_path TEXT,
+                 due TEXT,
+                 wait_until TEXT,
+                 notes TEXT
              );
              CREATE TABLE IF NOT EXISTS notification_log (
                  dedup_key TEXT PRIMARY KEY,
@@ -563,8 +571,13 @@ impl Store {
             _ => None,
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, source, repo, number, title, url, project_path, updated_at, synced_at
-             FROM mirrors ORDER BY repo ASC, number ASC",
+            "SELECT m.id, m.source, m.repo, m.number, m.title, m.url,
+                    CASE WHEN mm.project_override = 1 THEN mm.project_path ELSE m.project_path END,
+                    mm.due, mm.wait_until, mm.notes,
+                    m.updated_at, m.synced_at
+             FROM mirrors m
+             LEFT JOIN mirror_meta mm ON mm.mirror_id = m.id
+             ORDER BY m.repo ASC, m.number ASC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(MirroredItem {
@@ -575,8 +588,11 @@ impl Store {
                 title: row.get(4)?,
                 url: row.get(5)?,
                 project_path: row.get(6)?,
-                updated_at: row.get(7)?,
-                synced_at: row.get(8)?,
+                due: row.get(7)?,
+                wait_until: row.get(8)?,
+                notes: row.get(9)?,
+                updated_at: row.get(10)?,
+                synced_at: row.get(11)?,
             })
         })?;
         let mut out = Vec::new();
@@ -599,6 +615,76 @@ impl Store {
             out.push(item);
         }
         Ok(out)
+    }
+
+    pub fn update_mirror(&self, patch: UpdateMirror) -> StoreResult<MirroredItem> {
+        let existing = self
+            .list_mirrors(None, true)?
+            .into_iter()
+            .find(|m| m.id == patch.id)
+            .ok_or_else(|| StoreError::NotFound(format!("mirror {} not found", patch.id)))?;
+
+        let current_override: (i64, Option<String>) = self
+            .conn
+            .query_row(
+                "SELECT project_override, project_path FROM mirror_meta WHERE mirror_id = ?1",
+                params![patch.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((0, None));
+
+        let (project_override, project_path) = match patch.project {
+            Some(Some(raw)) if !raw.trim().is_empty() => {
+                (1i64, Some(self.ensure_project(&raw)?.path))
+            }
+            Some(_) => (1i64, None),
+            None => current_override,
+        };
+        let due = match patch.due {
+            Some(Some(d)) => {
+                parse_date(&d).map_err(|e| StoreError::BadRequest(e.to_string()))?;
+                Some(d)
+            }
+            Some(None) => None,
+            None => existing.due,
+        };
+        let wait_until = match patch.wait_until {
+            Some(Some(w)) => {
+                parse_date(&w).map_err(|e| StoreError::BadRequest(e.to_string()))?;
+                Some(w)
+            }
+            Some(None) => None,
+            None => existing.wait_until,
+        };
+        let notes = match patch.notes {
+            Some(n) => n,
+            None => existing.notes,
+        };
+
+        self.conn.execute(
+            "INSERT INTO mirror_meta (mirror_id, project_override, project_path, due, wait_until, notes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(mirror_id) DO UPDATE SET
+               project_override = excluded.project_override,
+               project_path = excluded.project_path,
+               due = excluded.due,
+               wait_until = excluded.wait_until,
+               notes = excluded.notes",
+            params![
+                patch.id,
+                project_override,
+                project_path,
+                due,
+                wait_until,
+                notes
+            ],
+        )?;
+
+        self.list_mirrors(None, true)?
+            .into_iter()
+            .find(|m| m.id == patch.id)
+            .ok_or_else(|| StoreError::NotFound(format!("mirror {} not found", patch.id)))
     }
 
     pub fn was_notified(&self, dedup_key: &str) -> StoreResult<bool> {

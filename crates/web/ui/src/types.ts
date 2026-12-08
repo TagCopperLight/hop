@@ -49,6 +49,9 @@ export interface MirroredItem {
   title: string;
   url: string;
   project_path: string | null;
+  due: string | null;
+  wait_until: string | null;
+  notes: string | null;
   updated_at: string;
   synced_at: string;
 }

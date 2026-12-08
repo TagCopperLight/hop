@@ -332,4 +332,23 @@ async fn recurrence_and_idempotent_create() {
     assert_eq!(st, 200);
     let edited: Task = serde_json::from_str(&text).unwrap();
     assert_eq!(edited.body.as_deref(), Some("Wire transfer"));
+    assert_eq!(edited.due.as_deref(), Some("2027-01-01"));
+
+    let (st, text) = rw.send(
+        "PATCH",
+        &format!("/v1/tasks/{}?today=2026-12-01", next.id),
+        Some(&UpdateTask {
+            due: Some(None),
+            wait_until: Some(None),
+            recurrence: Some(None),
+            body: Some(None),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(st, 200);
+    let cleared: Task = serde_json::from_str(&text).unwrap();
+    assert_eq!(cleared.due, None);
+    assert_eq!(cleared.wait_until, None);
+    assert_eq!(cleared.recurrence, None);
+    assert_eq!(cleared.body, None);
 }

@@ -1,0 +1,250 @@
+import type { RefObject } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { post } from "./api";
+import { CalendarPanel } from "./calendar";
+import { formatDue, formatWaitDate } from "./dates";
+import { ProjectPickerMenu } from "./projects";
+import type { Route } from "./router";
+import type { Project } from "./types";
+import { KeyText, SnowIcon, toastErr, toastOk } from "./ui";
+
+interface CaptureBarProps {
+  inputRef: RefObject<HTMLInputElement | null>;
+  route: Route;
+  projects: Project[];
+  today: string;
+  onCreated: () => Promise<void>;
+}
+
+export function CaptureBar({ inputRef, route, projects, today, onCreated }: CaptureBarProps) {
+  const defaultProject = route.kind === "project" ? route.path : "";
+  const defaultIcebox = route.kind === "view" && route.view === "icebox";
+  const [title, setTitle] = useState("");
+  const [project, setProject] = useState(defaultProject);
+  const [due, setDue] = useState("");
+  const [waitUntil, setWaitUntil] = useState("");
+  const [icebox, setIcebox] = useState(defaultIcebox);
+  const [expanded, setExpanded] = useState(false);
+  const [openMenu, setOpenMenu] = useState<"project" | "due" | "wait" | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const wrapRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    setProject(defaultProject);
+  }, [defaultProject]);
+
+  useEffect(() => {
+    setIcebox(defaultIcebox);
+  }, [defaultIcebox]);
+
+  const hasMeta = Boolean((project && project !== defaultProject) || due || waitUntil || icebox !== defaultIcebox);
+  const showMeta = expanded || hasMeta || title.length > 0;
+
+  useEffect(() => {
+    if (!expanded && !openMenu) return;
+    const onDown = (event: MouseEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) {
+        setOpenMenu(null);
+        if (!title.trim() && !hasMeta) {
+          setExpanded(false);
+        }
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (openMenu) {
+          setOpenMenu(null);
+        } else if (!title.trim() && !hasMeta) {
+          setExpanded(false);
+          inputRef.current?.blur();
+        }
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [expanded, openMenu, title, hasMeta, inputRef]);
+
+
+
+  async function submit(event: Event) {
+    event.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed || submitting) return;
+    setSubmitting(true);
+    try {
+      const targetProject = project.trim() || null;
+      await post("/api/tasks", {
+        title: trimmed,
+        project: targetProject,
+        due: due || null,
+        wait_until: waitUntil || null,
+        status: icebox ? "icebox" : "open",
+      });
+      setTitle("");
+      setProject(defaultProject);
+      setDue("");
+      setWaitUntil("");
+      setIcebox(defaultIcebox);
+      setOpenMenu(null);
+      setExpanded(false);
+      inputRef.current?.blur();
+      await onCreated();
+
+      const deferred = Boolean(waitUntil && waitUntil > today);
+      if (icebox) {
+        if (!(route.kind === "view" && route.view === "icebox")) {
+          toastOk("Added to Icebox");
+        }
+      } else if (deferred && !(route.kind === "view" && route.view === "waiting")) {
+        toastOk(`Added to Waiting (${formatWaitDate(waitUntil, today)})`);
+      } else if (!targetProject && route.kind === "project") {
+        toastOk("Added to No project");
+      } else if (
+        targetProject &&
+        route.kind === "view" &&
+        (route.view === "blocked" || route.view === "waiting" || (route.view === "due" && !due))
+      ) {
+        toastOk(`Added to ${targetProject}`);
+      } else if (targetProject && (route.kind === "no-project" || (route.kind === "project" && targetProject !== route.path))) {
+        toastOk(`Added to ${targetProject}`);
+      }
+    } catch (err) {
+      toastErr(err);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const placeholder =
+    route.kind === "project"
+      ? `Add to ${route.path}…`
+      : route.kind === "view" && route.view === "icebox"
+        ? "Add an idea to Icebox…"
+        : "Add a task…";
+
+  return (
+    <form class={`capture ${showMeta ? "open" : ""}`} ref={wrapRef} onSubmit={submit}>
+      <div class="capture-main">
+        <input
+          ref={inputRef}
+          class="capture-input"
+          type="text"
+          placeholder={placeholder}
+          value={title}
+          onFocus={() => setExpanded(true)}
+          onInput={(e) => setTitle(e.currentTarget.value)}
+        />
+        {!showMeta && (
+          <kbd class="capture-kbd" aria-hidden="true">
+            /
+          </kbd>
+        )}
+        {showMeta && (
+          <button
+            type="submit"
+            class="button primary capture-submit"
+            disabled={!title.trim() || submitting}
+            aria-busy={submitting}
+          >
+            Add
+          </button>
+        )}
+      </div>
+
+      {showMeta && (
+        <div class="capture-bar">
+          <div class="capture-chip-wrap">
+            <button
+              type="button"
+              class={`chip ${project ? "set" : ""}`}
+              onClick={() => setOpenMenu(openMenu === "project" ? null : "project")}
+            >
+              {project ? (
+                <span class="chip-v">
+                  <KeyText path={project} />
+                </span>
+              ) : (
+                <span class="chip-p">No project</span>
+              )}
+            </button>
+            {openMenu === "project" && (
+              <div class="popover proj-popover">
+                <ProjectPickerMenu
+                  projects={projects}
+                  value={project}
+                  onSelect={(path) => {
+                    setProject(path);
+                    setOpenMenu(null);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div class="capture-chip-wrap">
+            <button
+              type="button"
+              class={`chip ${due ? "set" : ""}`}
+              onClick={() => setOpenMenu(openMenu === "due" ? null : "due")}
+            >
+              <span class="chip-k">Due</span>
+              {due ? <span class="chip-v">{formatDue(due, today).label}</span> : <span class="chip-p">None</span>}
+            </button>
+            {openMenu === "due" && (
+              <div class="popover cal-popover">
+                <CalendarPanel
+                  value={due}
+                  today={today}
+                  mode="due"
+                  onSelect={(iso) => {
+                    setDue(iso);
+                    setOpenMenu(null);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div class="capture-chip-wrap">
+            <button
+              type="button"
+              class={`chip ${waitUntil ? "set" : ""}`}
+              onClick={() => setOpenMenu(openMenu === "wait" ? null : "wait")}
+            >
+              <span class="chip-k">Wait</span>
+              {waitUntil ? <span class="chip-v">{formatWaitDate(waitUntil, today)}</span> : <span class="chip-p">Now</span>}
+            </button>
+            {openMenu === "wait" && (
+              <div class="popover cal-popover">
+                <CalendarPanel
+                  value={waitUntil}
+                  today={today}
+                  mode="wait"
+                  onSelect={(iso) => {
+                    setWaitUntil(iso);
+                    setOpenMenu(null);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            class={`chip chip-icon ${icebox ? "set" : ""}`}
+            aria-label="Icebox"
+            title={icebox ? "Icebox (on)" : "Icebox (off)"}
+            aria-pressed={icebox}
+            onClick={() => setIcebox((prev) => !prev)}
+          >
+            <SnowIcon />
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}

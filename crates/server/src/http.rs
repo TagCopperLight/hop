@@ -14,7 +14,7 @@ use futures_util::Stream;
 use hop_api::keys::{HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, verify_request};
 use hop_api::{
     AddDependency, ChangeEvent, CompleteTaskResponse, CreateProject, CreateTask, HealthResponse,
-    MirroredItem, Project, Task, UpdateProject, UpdateTask,
+    MirroredItem, Project, Task, UpdateMirror, UpdateProject, UpdateTask,
 };
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -67,7 +67,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/projects", get(list_projects).post(create_project))
         .route("/v1/projects/{id}", patch(update_project))
-        .route("/v1/mirrors", get(list_mirrors))
+        .route("/v1/mirrors", get(list_mirrors).patch(update_mirror))
         .route("/v1/events", get(stream_events))
         .layer(middleware::from_fn_with_state(state.clone(), auth_layer));
 
@@ -357,6 +357,18 @@ async fn list_mirrors(
         query.project.as_deref(),
         query.include_subprojects,
     )?))
+}
+
+async fn update_mirror(
+    State(state): State<AppState>,
+    Json(body): Json<UpdateMirror>,
+) -> Result<Json<MirroredItem>, ApiError> {
+    let item = {
+        let store = state.store.lock().unwrap();
+        store.update_mirror(body)?
+    };
+    state.emit("mirrors.synced", Uuid::nil());
+    Ok(Json(item))
 }
 
 async fn stream_events(

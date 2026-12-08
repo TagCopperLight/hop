@@ -1,0 +1,683 @@
+import { useState } from "preact/hooks";
+import {
+  diffDays,
+  formatCompletedDay,
+  formatDue,
+  formatRecurrence,
+  formatRecurrenceShort,
+  formatWaitDate,
+  waitBucket,
+} from "./dates";
+import { routeHref, type Route } from "./router";
+import type { MirroredItem, Task } from "./types";
+import {
+  CheckIcon,
+  ChevronIcon,
+  ExternalIcon,
+  GitHubIssueIcon,
+  KeyText,
+  NoteIcon,
+  RepeatIcon,
+} from "./ui";
+
+interface TaskListProps {
+  route: Route;
+  tasks: Task[];
+  mirrors: MirroredItem[];
+  today: string;
+  canAct: boolean;
+  onToggleDone: (task: Task) => Promise<void>;
+  onOpenTask: (task: Task) => void;
+  onOpenMirror: (mirror: MirroredItem) => void;
+}
+
+function sortByUrgency(a: Task, b: Task): number {
+  const ad = a.due ?? "9999-12-31";
+  const bd = b.due ?? "9999-12-31";
+  if (ad !== bd) return ad.localeCompare(bd);
+  return a.created_at.localeCompare(b.created_at);
+}
+
+interface RowProps {
+  task: Task;
+  today: string;
+  canAct: boolean;
+  hideProject?: string | null;
+  showIceboxBadge?: boolean;
+  showWaitDate?: boolean;
+  onToggleDone: (task: Task) => Promise<void>;
+  onOpenTask: (task: Task) => void;
+}
+
+function TaskRow({
+  task,
+  today,
+  canAct,
+  hideProject,
+  showIceboxBadge,
+  showWaitDate,
+  onToggleDone,
+  onOpenTask,
+}: RowProps) {
+  const dueInfo = task.due && task.status !== "done" ? formatDue(task.due, today) : null;
+  const isOverdue = dueInfo?.tone === "overdue";
+  const showProject = Boolean(task.project_path && task.project_path !== hideProject);
+  const displayProject =
+    task.project_path && hideProject && task.project_path.startsWith(`${hideProject}/`)
+      ? task.project_path.slice(hideProject.length + 1)
+      : task.project_path;
+  const waiting = task.status === "open" && task.wait_until && task.wait_until > today;
+  const showWait = Boolean((showWaitDate || waiting) && task.wait_until && task.wait_until > today);
+
+  return (
+    <div
+      class={`row task-row ${isOverdue ? "overdue" : ""} ${task.status === "done" ? "is-done" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpenTask(task)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenTask(task);
+        }
+      }}
+    >
+      {canAct ? (
+        <button
+          type="button"
+          class={`check-box ${task.status === "done" ? "checked" : ""}`}
+          aria-label={task.status === "done" ? `Reopen ${task.title}` : `Complete ${task.title}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleDone(task);
+          }}
+        >
+          {task.status === "done" && <CheckIcon size={13} />}
+        </button>
+      ) : (
+        <span class={`ro-gutter-dot ${task.status === "done" ? "done" : ""}`} aria-hidden="true" />
+      )}
+
+      <div class="task-body">
+        <div class="task-line">
+          <span class="task-title">{task.title}</span>
+          {showProject && task.project_path && displayProject && (
+            <a
+              href={routeHref({ kind: "project", path: task.project_path })}
+              class="tag"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <KeyText path={displayProject} />
+            </a>
+          )}
+          {showIceboxBadge && task.status === "icebox" && (
+            <span class="tag muted-tag">icebox</span>
+          )}
+          {task.body && (
+            <span class="note-mark" title="Has notes">
+              <NoteIcon />
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div class="task-right">
+        <div class="task-meta-right">
+          {task.recurrence && (
+            <span class="meta-rec" title={formatRecurrence(task.recurrence)}>
+              <RepeatIcon />
+              <span>{formatRecurrenceShort(task.recurrence)}</span>
+            </span>
+          )}
+          {task.recurrence && (showWait || dueInfo) && <span class="meta-sep">·</span>}
+          {showWait && task.wait_until && (
+            <span class="meta-wait">until {formatWaitDate(task.wait_until, today)}</span>
+          )}
+          {showWait && dueInfo && <span class="meta-sep">·</span>}
+          {dueInfo && <span class={`meta-due ${dueInfo.tone}`}>{dueInfo.label}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MirrorRow({
+  item,
+  today,
+  hideProject,
+  onOpen,
+}: {
+  item: MirroredItem;
+  today: string;
+  hideProject?: string | null;
+  onOpen: (mirror: MirroredItem) => void;
+}) {
+  const showProject = Boolean(item.project_path && item.project_path !== hideProject);
+  const displayProject =
+    item.project_path && hideProject && item.project_path.startsWith(`${hideProject}/`)
+      ? item.project_path.slice(hideProject.length + 1)
+      : item.project_path;
+  const dueInfo = item.due ? formatDue(item.due, today) : null;
+  return (
+    <div
+      class="row mirror-row"
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(item)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(item);
+        }
+      }}
+    >
+      <span class="mirror-gutter" aria-hidden="true">
+        <GitHubIssueIcon />
+      </span>
+      <div class="task-body">
+        <div class="task-line">
+          <span class="task-title">{item.title}</span>
+          <span class="tag mirror-tag">
+            {item.repo}#{item.number}
+          </span>
+          {showProject && item.project_path && displayProject && (
+            <a
+              href={routeHref({ kind: "project", path: item.project_path })}
+              class="tag"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <KeyText path={displayProject} />
+            </a>
+          )}
+          {item.notes && (
+            <span class="note-mark" title="Has personal notes">
+              <NoteIcon />
+            </span>
+          )}
+        </div>
+      </div>
+      <div class="mirror-right">
+        {dueInfo && <span class={`meta-due ${dueInfo.tone}`}>{dueInfo.label}</span>}
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          class="mirror-ext"
+          aria-label={`Open ${item.repo}#${item.number} on GitHub`}
+          title="Open on GitHub"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ExternalIcon />
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function EmptyState({ title, note }: { title: string; note?: string }) {
+  return (
+    <div class="editorial-empty">
+      <p class="editorial-empty-title">{title}</p>
+      {note && <p class="editorial-empty-note">{note}</p>}
+    </div>
+  );
+}
+
+export function TaskViews({
+  route,
+  tasks,
+  mirrors,
+  today,
+  canAct,
+  onToggleDone,
+  onOpenTask,
+  onOpenMirror,
+}: TaskListProps) {
+  const [showProjectIcebox, setShowProjectIcebox] = useState(false);
+
+  const taskById = new Map<string, Task>();
+  for (const t of tasks) taskById.set(t.id, t);
+
+  const renderRow = (
+    task: Task,
+    opts?: { hideProject?: string | null; showIceboxBadge?: boolean; showWaitDate?: boolean },
+  ) => (
+    <TaskRow
+      key={task.id}
+      task={task}
+      today={today}
+      canAct={canAct}
+      hideProject={opts?.hideProject}
+      showIceboxBadge={opts?.showIceboxBadge}
+      showWaitDate={opts?.showWaitDate}
+      onToggleDone={onToggleDone}
+      onOpenTask={onOpenTask}
+    />
+  );
+
+  if (route.kind === "home") {
+    const overdue = tasks
+      .filter((t) => t.status === "open" && t.due && diffDays(t.due, today) < 0)
+      .sort(sortByUrgency);
+    const dueToday = tasks
+      .filter((t) => t.status === "open" && t.due && diffDays(t.due, today) === 0)
+      .sort(sortByUrgency);
+    const thisWeek = tasks
+      .filter((t) => t.status === "open" && t.due && diffDays(t.due, today) > 0 && diffDays(t.due, today) <= 7)
+      .sort(sortByUrgency);
+    const totalReady = tasks.filter((t) => t.ready).length;
+
+    if (overdue.length + dueToday.length + thisWeek.length === 0) {
+      return (
+        <div class="editorial-empty">
+          <p class="editorial-empty-title">All clear</p>
+          <p class="editorial-empty-note">
+            Nothing overdue or due this week.{" "}
+            {totalReady > 0 && (
+              <a href="/ready" class="md-link">
+                See {totalReady} ready {totalReady === 1 ? "task" : "tasks"}
+              </a>
+            )}
+          </p>
+        </div>
+      );
+    }
+
+    const renderOverdueCard = (task: Task) => {
+      const dueInfo = task.due ? formatDue(task.due, today) : null;
+      return (
+        <div
+          class="home-card tinted overdue"
+          key={task.id}
+          role="button"
+          tabIndex={0}
+          onClick={() => onOpenTask(task)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenTask(task);
+            }
+          }}
+        >
+          {canAct ? (
+            <button
+              type="button"
+              class="check-box"
+              aria-label={`Complete ${task.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleDone(task);
+              }}
+            />
+          ) : (
+            <span class="ro-gutter-dot" aria-hidden="true" />
+          )}
+          <div class="home-card-body">
+            <div class="home-card-top">
+              {task.project_path ? (
+                <a
+                  href={routeHref({ kind: "project", path: task.project_path })}
+                  class="tag"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <KeyText path={task.project_path} />
+                </a>
+              ) : (
+                <a
+                  href="/no-project"
+                  class="tag muted-tag"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  No project
+                </a>
+              )}
+              {dueInfo && <span class={`meta-due ${dueInfo.tone}`}>{dueInfo.label}</span>}
+            </div>
+            <p class="home-card-title">{task.title}</p>
+          </div>
+        </div>
+      );
+    };
+
+    return (
+      <div class="groups home-groups">
+        {overdue.length > 0 && (
+          <section class="group">
+            <div class="group-head overdue">
+              <h2>Overdue</h2>
+              <span class="group-count">{overdue.length}</span>
+            </div>
+            <div class="home-cards">{overdue.map(renderOverdueCard)}</div>
+          </section>
+        )}
+
+        {dueToday.length > 0 && (
+          <section class="group">
+            <div class="group-head">
+              <h2>Today</h2>
+              <span class="group-count">{dueToday.length}</span>
+            </div>
+            <div class="task-list">{dueToday.map((t) => renderRow(t))}</div>
+          </section>
+        )}
+
+        {thisWeek.length > 0 && (
+          <section class="group">
+            <div class="group-head">
+              <h2>This week</h2>
+              <a href="/ready" class="button quiet small">
+                All {totalReady} ready
+              </a>
+            </div>
+            <div class="task-list">{thisWeek.map((t) => renderRow(t))}</div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  if (route.kind === "mirrors") {
+    if (mirrors.length === 0) {
+      return <EmptyState title="No mirrored issues" note="Configured GitHub issues appear here." />;
+    }
+    return (
+      <div class="task-list">
+        {mirrors.map((m) => (
+          <MirrorRow key={m.id} item={m} today={today} onOpen={onOpenMirror} />
+        ))}
+      </div>
+    );
+  }
+
+  if (route.kind === "project" || route.kind === "no-project") {
+    const projectPath = route.kind === "project" ? route.path : null;
+    const prefix = projectPath ? `${projectPath}/` : null;
+    const matchesProject = (p: string | null) =>
+      projectPath === null ? p === null : p === projectPath || (p?.startsWith(prefix!) ?? false);
+    const scopedTasks = tasks.filter((t) => matchesProject(t.project_path));
+    const scopedMirrors = mirrors.filter((m) => matchesProject(m.project_path));
+    const ready = scopedTasks.filter((t) => t.ready).sort(sortByUrgency);
+    const waitingOrBlocked = scopedTasks
+      .filter((t) => t.status === "open" && !t.ready)
+      .sort(sortByUrgency);
+    const icebox = scopedTasks.filter((t) => t.status === "icebox").sort(sortByUrgency);
+
+    if (ready.length === 0 && waitingOrBlocked.length === 0 && scopedMirrors.length === 0 && icebox.length === 0) {
+      return (
+        <EmptyState
+          title="Project clear"
+          note={projectPath ? `No open tasks or issues in ${projectPath}.` : "No unassigned tasks or issues."}
+        />
+      );
+    }
+
+    return (
+      <div class="groups">
+        {ready.length > 0 && (
+          <section class="group">
+            <div class="group-head">
+              <h2>Ready</h2>
+              <span class="group-count">{ready.length}</span>
+            </div>
+            <div class="task-list">
+              {ready.map((t) => renderRow(t, { hideProject: projectPath }))}
+            </div>
+          </section>
+        )}
+
+        {waitingOrBlocked.length > 0 && (
+          <section class="group">
+            <div class="group-head">
+              <h2>Waiting &amp; Blocked</h2>
+              <span class="group-count">{waitingOrBlocked.length}</span>
+            </div>
+            <div class="task-list">
+              {waitingOrBlocked.map((t) => renderRow(t, { hideProject: projectPath, showWaitDate: true }))}
+            </div>
+          </section>
+        )}
+
+        {scopedMirrors.length > 0 && (
+          <section class="group">
+            <div class="group-head">
+              <h2>GitHub</h2>
+              <span class="group-count">{scopedMirrors.length}</span>
+            </div>
+            <div class="task-list">
+              {scopedMirrors.map((m) => (
+                <MirrorRow key={m.id} item={m} today={today} hideProject={projectPath} onOpen={onOpenMirror} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {icebox.length > 0 && (
+          <section class="group">
+            <button
+              type="button"
+              class="group-head collapsible"
+              onClick={() => setShowProjectIcebox(!showProjectIcebox)}
+            >
+              <span class="group-head-left">
+                <ChevronIcon open={showProjectIcebox} />
+                <h2>Icebox</h2>
+              </span>
+              <span class="group-count">{icebox.length}</span>
+            </button>
+            {showProjectIcebox && (
+              <div class="task-list">
+                {icebox.map((t) => renderRow(t, { hideProject: projectPath, showIceboxBadge: true }))}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  if (route.kind !== "view") return null;
+
+  switch (route.view) {
+    case "ready": {
+      const items = tasks.filter((t) => t.ready).sort(sortByUrgency);
+      if (items.length === 0) {
+        return <EmptyState title="All caught up" note="Nothing actionable right now." />;
+      }
+      const overdue = items.filter((t) => t.due && diffDays(t.due, today) < 0);
+      const dueToday = items.filter((t) => t.due && diffDays(t.due, today) === 0);
+      const upcoming = items.filter((t) => t.due && diffDays(t.due, today) > 0);
+      const anytime = items.filter((t) => !t.due);
+
+      const sections: { title: string; items: Task[]; tone?: string }[] = [
+        { title: "Overdue", items: overdue, tone: "overdue" },
+        { title: "Today", items: dueToday, tone: "today" },
+        { title: "Upcoming", items: upcoming },
+        { title: "Anytime", items: anytime },
+      ].filter((s) => s.items.length > 0);
+
+      if (sections.length === 1 && sections[0].title === "Anytime") {
+        return <div class="task-list">{anytime.map((t) => renderRow(t))}</div>;
+      }
+
+      return (
+        <div class="groups">
+          {sections.map((sec) => (
+            <section class="group" key={sec.title}>
+              <div class={`group-head ${sec.tone ?? ""}`}>
+                <h2>{sec.title}</h2>
+                <span class="group-count">{sec.items.length}</span>
+              </div>
+              <div class="task-list">{sec.items.map((t) => renderRow(t))}</div>
+            </section>
+          ))}
+        </div>
+      );
+    }
+
+    case "inbox": {
+      const items = tasks.filter((t) => t.status === "open" && t.project_id === null).sort(sortByUrgency);
+      if (items.length === 0) {
+        return <EmptyState title="Inbox clear" note="Everything has a home." />;
+      }
+      return <div class="task-list">{items.map((t) => renderRow(t, { showWaitDate: true }))}</div>;
+    }
+
+    case "due": {
+      const items = tasks.filter((t) => t.status === "open" && t.due !== null).sort(sortByUrgency);
+      if (items.length === 0) {
+        return <EmptyState title="No deadlines" note="Nothing has a due date." />;
+      }
+      const overdue = items.filter((t) => t.due && diffDays(t.due, today) < 0);
+      const dueToday = items.filter((t) => t.due && diffDays(t.due, today) === 0);
+      const thisWeek = items.filter((t) => t.due && diffDays(t.due, today) > 0 && diffDays(t.due, today) <= 7);
+      const later = items.filter((t) => t.due && diffDays(t.due, today) > 7);
+
+      const sections = [
+        { title: "Overdue", items: overdue, tone: "overdue" },
+        { title: "Today", items: dueToday, tone: "today" },
+        { title: "This week", items: thisWeek },
+        { title: "Later", items: later },
+      ].filter((s) => s.items.length > 0);
+
+      return (
+        <div class="groups">
+          {sections.map((sec) => (
+            <section class="group" key={sec.title}>
+              <div class={`group-head ${sec.tone ?? ""}`}>
+                <h2>{sec.title}</h2>
+                <span class="group-count">{sec.items.length}</span>
+              </div>
+              <div class="task-list">{sec.items.map((t) => renderRow(t, { showWaitDate: true }))}</div>
+            </section>
+          ))}
+        </div>
+      );
+    }
+
+    case "waiting": {
+      const items = tasks
+        .filter((t) => t.status === "open" && t.wait_until !== null && t.wait_until > today)
+        .sort((a, b) => (a.wait_until ?? "").localeCompare(b.wait_until ?? ""));
+      if (items.length === 0) {
+        return <EmptyState title="Nothing waiting" note="No deferred tasks right now." />;
+      }
+      const order = ["Tomorrow", "This week", "Next week", "Later"];
+      const buckets = new Map<string, Task[]>();
+      for (const t of items) {
+        const key = waitBucket(t.wait_until!, today);
+        const list = buckets.get(key) ?? [];
+        list.push(t);
+        buckets.set(key, list);
+      }
+      return (
+        <div class="groups">
+          {order
+            .filter((k) => buckets.has(k))
+            .map((k) => {
+              const list = buckets.get(k)!;
+              return (
+                <section class="group" key={k}>
+                  <div class="group-head">
+                    <h2>{k}</h2>
+                    <span class="group-count">{list.length}</span>
+                  </div>
+                  <div class="task-list">{list.map((t) => renderRow(t, { showWaitDate: true }))}</div>
+                </section>
+              );
+            })}
+        </div>
+      );
+    }
+
+    case "blocked": {
+      const items = tasks.filter((t) => t.status === "open" && t.blocked_by.length > 0).sort(sortByUrgency);
+      if (items.length === 0) {
+        return <EmptyState title="Nothing blocked" note="No tasks are waiting on dependencies." />;
+      }
+      const byBlocker = new Map<string, Task[]>();
+      for (const t of items) {
+        for (const blockerId of t.blocked_by) {
+          const list = byBlocker.get(blockerId) ?? [];
+          list.push(t);
+          byBlocker.set(blockerId, list);
+        }
+      }
+      return (
+        <div class="groups">
+          {[...byBlocker.entries()].map(([blockerId, dependents]) => {
+            const blocker = taskById.get(blockerId);
+            return (
+              <section class="group" key={blockerId}>
+                <div class="group-head blocker-head">
+                  <div class="blocker-head-main">
+                    {canAct && blocker && (
+                      <button
+                        type="button"
+                        class="check-box"
+                        title={`Complete "${blocker.title}" to unblock`}
+                        aria-label={`Complete blocker ${blocker.title}`}
+                        onClick={() => onToggleDone(blocker)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      class="blocker-title-btn"
+                      onClick={() => blocker && onOpenTask(blocker)}
+                    >
+                      <h2>{blocker ? blocker.title : blockerId}</h2>
+                    </button>
+                  </div>
+                  <span class="group-count">{dependents.length}</span>
+                </div>
+                <div class="task-list">{dependents.map((t) => renderRow(t))}</div>
+              </section>
+            );
+          })}
+        </div>
+      );
+    }
+
+    case "icebox": {
+      const items = tasks.filter((t) => t.status === "icebox").sort(sortByUrgency);
+      if (items.length === 0) {
+        return <EmptyState title="Icebox empty" note="Someday ideas live here, out of sight." />;
+      }
+      return <div class="task-list">{items.map((t) => renderRow(t))}</div>;
+    }
+
+    case "done": {
+      const items = tasks
+        .filter((t) => t.status === "done")
+        .sort((a, b) => (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at));
+      if (items.length === 0) {
+        return <EmptyState title="Nothing completed yet" />;
+      }
+      const groups: { label: string; items: Task[] }[] = [];
+      for (const t of items) {
+        const label = formatCompletedDay(t.completed_at ?? t.updated_at, today);
+        const last = groups[groups.length - 1];
+        if (last && last.label === label) {
+          last.items.push(t);
+        } else {
+          groups.push({ label, items: [t] });
+        }
+      }
+      return (
+        <div class="groups">
+          {groups.map((g) => (
+            <section class="group" key={g.label}>
+              <div class="group-head">
+                <h2>{g.label}</h2>
+                <span class="group-count">{g.items.length}</span>
+              </div>
+              <div class="task-list">{g.items.map((t) => renderRow(t))}</div>
+            </section>
+          ))}
+        </div>
+      );
+    }
+
+    default:
+      return null;
+  }
+}
