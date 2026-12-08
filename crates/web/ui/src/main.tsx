@@ -8,10 +8,10 @@ import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { del, get, HttpError, patch, post } from "./api";
 import { logInWithPasskey, pairWithExistingPasskey, registerPasskey } from "./passkey";
-import type { Device, MeResponse, Project, Task, TaskStatus, ViewKind } from "./types";
+import type { Device, MeResponse, MirroredItem, Project, Task, TaskStatus, ViewKind } from "./types";
 
 type AuthMode = "loading" | "pair" | "login" | "ready";
-type Section = ViewKind | "settings";
+type Section = ViewKind | "mirrors" | "settings";
 
 function todayIso() {
   const now = new Date();
@@ -132,6 +132,7 @@ function App() {
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [mirrors, setMirrors] = useState<MirroredItem[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [editing, setEditing] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,12 +165,14 @@ function App() {
 
   async function loadData() {
     try {
-      const [allTasks, allProjects] = await Promise.all([
+      const [allTasks, allProjects, allMirrors] = await Promise.all([
         get<Task[]>("/api/tasks?view=all"),
         get<Project[]>("/api/projects"),
+        get<MirroredItem[]>("/api/mirrors"),
       ]);
       setTasks(allTasks);
       setProjects(allProjects);
+      setMirrors(allMirrors);
       setEditing((curr) => (curr ? allTasks.find((t) => t.id === curr.id) ?? null : null));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -193,7 +196,7 @@ function App() {
     loadData();
     const es = new EventSource("/api/events");
     es.onmessage = () => loadData();
-    for (const kind of ["task.created", "task.updated", "task.deleted", "task.completed", "project.created", "project.updated"]) {
+    for (const kind of ["task.created", "task.updated", "task.deleted", "task.completed", "project.created", "project.updated", "mirrors.synced"]) {
       es.addEventListener(kind, () => loadData());
     }
     return () => es.close();
@@ -323,11 +326,27 @@ function App() {
     return <AuthView mode={auth} onAuthenticated={() => checkAuth()} />;
   }
 
+  const visibleMirrors = useMemo(() => {
+    if (selectedProject) {
+      return mirrors.filter(
+        (m) =>
+          m.project_path === selectedProject ||
+          Boolean(m.project_path && m.project_path.startsWith(`${selectedProject}/`)),
+      );
+    }
+    if (section === "mirrors") {
+      return mirrors;
+    }
+    return [];
+  }, [mirrors, selectedProject, section]);
+
   const heading = selectedProject
     ? selectedProject
     : section === "settings"
       ? "Devices & settings"
-      : section.charAt(0).toUpperCase() + section.slice(1);
+      : section === "mirrors"
+        ? "GitHub"
+        : section.charAt(0).toUpperCase() + section.slice(1);
 
   return (
     <div class="layout">
@@ -344,6 +363,7 @@ function App() {
               ["waiting", "Waiting", counts.waiting],
               ["blocked", "Blocked", counts.blocked],
               ["icebox", "Icebox", counts.icebox],
+              ["mirrors", "GitHub", mirrors.length],
               ["done", "Done", null],
             ] as const
           ).map(([key, label, count]) => (
@@ -440,40 +460,42 @@ function App() {
           </div>
         ) : (
           <>
-            <form class="capture-form" onSubmit={handleCapture}>
-              <input
-                type="text"
-                placeholder="Add a task..."
-                value={newTitle}
-                onInput={(e) => setNewTitle((e.target as HTMLInputElement).value)}
-              />
-              {!selectedProject && (
+            {section !== "mirrors" && (
+              <form class="capture-form" onSubmit={handleCapture}>
                 <input
                   type="text"
-                  placeholder="project/path"
-                  style={{ maxWidth: "150px" }}
-                  value={newProject}
-                  onInput={(e) => setNewProject((e.target as HTMLInputElement).value)}
+                  placeholder="Add a task..."
+                  value={newTitle}
+                  onInput={(e) => setNewTitle((e.target as HTMLInputElement).value)}
                 />
-              )}
-              <input
-                type="date"
-                title="Due date"
-                value={newDue}
-                onInput={(e) => setNewDue((e.target as HTMLInputElement).value)}
-              />
-              <input
-                type="date"
-                title="Wait until"
-                value={newWait}
-                onInput={(e) => setNewWait((e.target as HTMLInputElement).value)}
-              />
-              <button class="btn btn-primary" type="submit">
-                Add
-              </button>
-            </form>
+                {!selectedProject && (
+                  <input
+                    type="text"
+                    placeholder="project/path"
+                    style={{ maxWidth: "150px" }}
+                    value={newProject}
+                    onInput={(e) => setNewProject((e.target as HTMLInputElement).value)}
+                  />
+                )}
+                <input
+                  type="date"
+                  title="Due date"
+                  value={newDue}
+                  onInput={(e) => setNewDue((e.target as HTMLInputElement).value)}
+                />
+                <input
+                  type="date"
+                  title="Wait until"
+                  value={newWait}
+                  onInput={(e) => setNewWait((e.target as HTMLInputElement).value)}
+                />
+                <button class="btn btn-primary" type="submit">
+                  Add
+                </button>
+              </form>
+            )}
 
-            {visibleTasks.length === 0 ? (
+            {visibleTasks.length === 0 && visibleMirrors.length === 0 ? (
               <div class="empty">Nothing here right now.</div>
             ) : (
               <div class="task-list">
@@ -516,6 +538,27 @@ function App() {
                     </div>
                   );
                 })}
+                {visibleMirrors.map((item) => (
+                  <a
+                    class="task-row"
+                    key={item.id}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ textDecoration: "none" }}
+                  >
+                    <div class="task-content">
+                      <div class="task-title">{item.title}</div>
+                      <div class="task-meta">
+                        <span class="pill pill-blocked">
+                          {item.repo}#{item.number}
+                        </span>
+                        {item.project_path && <span class="pill">{item.project_path}</span>}
+                        <span class="pill">read-only ↗</span>
+                      </div>
+                    </div>
+                  </a>
+                ))}
               </div>
             )}
           </>

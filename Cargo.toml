@@ -26,6 +26,7 @@ sha2 = "0.10"
 ssh-key = { version = "0.6.7", default-features = false, features = ["ed25519", "std", "alloc", "getrandom"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 toml = "1.2.3"
 ureq = { version = "3.5.2", features = ["json"] }
 uuid = { version = "1.29.3", features = ["v7", "serde"] }

@@ -1,0 +1,22 @@
+listen = "0.0.0.0:8080"
+data_dir = "/var/lib/hop"
+
+[views.web]
+key = "ssh-ed25519 AAAA..."
+acts = true
+
+[mirrors.github]
+token_env = "GITHUB_TOKEN"
+interval_secs = 300
+user_issues = true
+user_project = "github"
+
+[[mirrors.github.repos]]
+repo = "owner/repo"
+project = "dev/repo"
+
+[psst]
+server = "wss://psst.example.com/sources"
+source = "hop"
+digest_hour_utc = 7
+check_interval_secs = 900

@@ -7,7 +7,8 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use hop_api::keys::generate_key;
 use hop_api::{
-    CreateTask, Project, Recurrence, Task, TaskStatus, UpdateProject, UpdateTask, ViewKind,
+    CreateTask, MirroredItem, Project, Recurrence, Task, TaskStatus, UpdateProject, UpdateTask,
+    ViewKind,
 };
 use uuid::Uuid;
 
@@ -111,6 +112,10 @@ enum Command {
     Projects {
         #[arg(long)]
         archived: bool,
+    },
+    Mirrors {
+        #[arg(short, long)]
+        project: Option<String>,
     },
     Project {
         #[command(subcommand)]
@@ -294,6 +299,10 @@ fn main() -> Result<()> {
             let projects = client.list_projects(archived)?;
             print_projects(&projects, cli.json)?;
         }
+        Command::Mirrors { project } => {
+            let items = client.list_mirrors(project.as_deref())?;
+            print_mirrors(&items, cli.json)?;
+        }
         Command::Project { action } => match action {
             ProjectCommand::Add { path } => {
                 let project = client.create_project(&path)?;
@@ -416,5 +425,24 @@ fn print_project(project: &Project, json: bool) -> Result<()> {
         return Ok(());
     }
     println!("{}  {}", project.id, project.path);
+    Ok(())
+}
+
+fn print_mirrors(items: &[MirroredItem], json: bool) -> Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(items)?);
+        return Ok(());
+    }
+    for item in items {
+        let proj = item
+            .project_path
+            .as_deref()
+            .map(|p| format!(" [{p}]"))
+            .unwrap_or_default();
+        println!(
+            "{}#{}  {}{}  {}",
+            item.repo, item.number, item.title, proj, item.url
+        );
+    }
     Ok(())
 }

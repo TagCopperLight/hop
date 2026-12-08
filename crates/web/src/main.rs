@@ -19,6 +19,8 @@ struct Cli {
 enum Command {
     #[command(about = "Serve the web app")]
     Serve,
+    #[command(about = "Check health of the running web app")]
+    Health,
     #[command(about = "Approve the browser showing this code")]
     Approve {
         #[arg(required = true)]
@@ -37,6 +39,14 @@ async fn main() -> Result<()> {
         Command::Serve => {
             let app = App::start(settings)?;
             hop_web::serve(app).await
+        }
+        Command::Health => {
+            let url = format!("http://{}/health", settings.listen);
+            let resp = ureq::get(&url).call()?;
+            if !resp.status().is_success() {
+                bail!("unhealthy status {}", resp.status());
+            }
+            Ok(())
         }
         Command::Approve { code, name } => approve(&settings, &code.concat(), name),
     }

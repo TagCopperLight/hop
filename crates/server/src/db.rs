@@ -3,8 +3,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use hop_api::{
-    CompleteTaskResponse, CreateTask, Project, Recurrence, Task, TaskStatus, UpdateProject,
-    UpdateTask, ViewKind, normalize_project_path, parse_date,
+    CompleteTaskResponse, CreateTask, MirroredItem, Project, Recurrence, Task, TaskStatus,
+    UpdateProject, UpdateTask, ViewKind, normalize_project_path, parse_date,
 };
 use jiff::civil::Date;
 use jiff::{Timestamp, tz::Offset};
@@ -93,6 +93,21 @@ impl Store {
                  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
                  blocker_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
                  PRIMARY KEY (task_id, blocker_id)
+             );
+             CREATE TABLE IF NOT EXISTS mirrors (
+                 id TEXT PRIMARY KEY,
+                 source TEXT NOT NULL,
+                 repo TEXT NOT NULL,
+                 number INTEGER NOT NULL,
+                 title TEXT NOT NULL,
+                 url TEXT NOT NULL,
+                 project_path TEXT,
+                 updated_at TEXT NOT NULL,
+                 synced_at TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS notification_log (
+                 dedup_key TEXT PRIMARY KEY,
+                 sent_at TEXT NOT NULL
              );",
         )?;
         Ok(())
@@ -505,6 +520,104 @@ impl Store {
         self.conn.execute(
             "DELETE FROM task_dependencies WHERE task_id = ?1 AND blocker_id = ?2",
             params![task_id.to_string(), blocker_id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn replace_mirrors(&self, source: &str, items: &[MirroredItem]) -> StoreResult<()> {
+        self.conn
+            .execute("DELETE FROM mirrors WHERE source = ?1", params![source])?;
+        for item in items {
+            let project_path = match &item.project_path {
+                Some(raw) if !raw.trim().is_empty() => Some(self.ensure_project(raw)?.path),
+                _ => None,
+            };
+            self.conn.execute(
+                "INSERT INTO mirrors (id, source, repo, number, title, url, project_path, updated_at, synced_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    item.id,
+                    item.source,
+                    item.repo,
+                    item.number as i64,
+                    item.title,
+                    item.url,
+                    project_path,
+                    item.updated_at,
+                    item.synced_at,
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn list_mirrors(
+        &self,
+        project_filter: Option<&str>,
+        include_subprojects: bool,
+    ) -> StoreResult<Vec<MirroredItem>> {
+        let normalized_project = match project_filter {
+            Some(raw) if !raw.trim().is_empty() => Some(
+                normalize_project_path(raw).map_err(|e| StoreError::BadRequest(e.to_string()))?,
+            ),
+            _ => None,
+        };
+        let mut stmt = self.conn.prepare(
+            "SELECT id, source, repo, number, title, url, project_path, updated_at, synced_at
+             FROM mirrors ORDER BY repo ASC, number ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(MirroredItem {
+                id: row.get(0)?,
+                source: row.get(1)?,
+                repo: row.get(2)?,
+                number: row.get::<_, i64>(3)? as u64,
+                title: row.get(4)?,
+                url: row.get(5)?,
+                project_path: row.get(6)?,
+                updated_at: row.get(7)?,
+                synced_at: row.get(8)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let item = row?;
+            if let Some(filter_path) = &normalized_project {
+                let Some(item_path) = &item.project_path else {
+                    continue;
+                };
+                if include_subprojects {
+                    if item_path != filter_path
+                        && !item_path.starts_with(&format!("{filter_path}/"))
+                    {
+                        continue;
+                    }
+                } else if item_path != filter_path {
+                    continue;
+                }
+            }
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    pub fn was_notified(&self, dedup_key: &str) -> StoreResult<bool> {
+        let found: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT dedup_key FROM notification_log WHERE dedup_key = ?1",
+                params![dedup_key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn mark_notified(&self, dedup_key: &str) -> StoreResult<()> {
+        let now = now_rfc3339();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO notification_log (dedup_key, sent_at) VALUES (?1, ?2)",
+            params![dedup_key, now],
         )?;
         Ok(())
     }

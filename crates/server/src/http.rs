@@ -14,7 +14,7 @@ use futures_util::Stream;
 use hop_api::keys::{HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, verify_request};
 use hop_api::{
     AddDependency, ChangeEvent, CompleteTaskResponse, CreateProject, CreateTask, HealthResponse,
-    Project, Task, UpdateProject, UpdateTask,
+    MirroredItem, Project, Task, UpdateProject, UpdateTask,
 };
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -43,7 +43,7 @@ impl AppState {
         }
     }
 
-    fn emit(&self, kind: &str, id: Uuid) {
+    pub(crate) fn emit(&self, kind: &str, id: Uuid) {
         let _ = self.events.send(ChangeEvent {
             kind: kind.to_string(),
             id,
@@ -67,6 +67,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/projects", get(list_projects).post(create_project))
         .route("/v1/projects/{id}", patch(update_project))
+        .route("/v1/mirrors", get(list_mirrors))
         .route("/v1/events", get(stream_events))
         .layer(middleware::from_fn_with_state(state.clone(), auth_layer));
 
@@ -338,6 +339,24 @@ async fn update_project(
     };
     state.emit("project.updated", project.id);
     Ok(Json(project))
+}
+
+#[derive(Debug, Deserialize)]
+struct ListMirrorsQuery {
+    project: Option<String>,
+    #[serde(default = "default_true")]
+    include_subprojects: bool,
+}
+
+async fn list_mirrors(
+    State(state): State<AppState>,
+    Query(query): Query<ListMirrorsQuery>,
+) -> Result<Json<Vec<MirroredItem>>, ApiError> {
+    let store = state.store.lock().unwrap();
+    Ok(Json(store.list_mirrors(
+        query.project.as_deref(),
+        query.include_subprojects,
+    )?))
 }
 
 async fn stream_events(

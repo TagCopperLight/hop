@@ -325,6 +325,19 @@ pub struct ChangeEvent {
     pub id: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MirroredItem {
+    pub id: String,
+    pub source: String,
+    pub repo: String,
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub project_path: Option<String>,
+    pub updated_at: String,
+    pub synced_at: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

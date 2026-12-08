@@ -3,8 +3,8 @@ use hop_api::keys::{
     HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, PrivateKey, read_key, sign_request,
 };
 use hop_api::{
-    AddDependency, CompleteTaskResponse, CreateProject, CreateTask, Project, Task, UpdateProject,
-    UpdateTask, ViewKind,
+    AddDependency, CompleteTaskResponse, CreateProject, CreateTask, MirroredItem, Project, Task,
+    UpdateProject, UpdateTask, ViewKind,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -103,6 +103,15 @@ impl Client {
 
     pub fn update_project(&self, id: Uuid, patch: &UpdateProject) -> Result<Project> {
         self.request_json("PATCH", &format!("/v1/projects/{id}"), Some(patch))
+    }
+
+    pub fn list_mirrors(&self, project: Option<&str>) -> Result<Vec<MirroredItem>> {
+        let mut path = "/v1/mirrors".to_string();
+        if let Some(proj) = project {
+            path.push_str("?project=");
+            path.push_str(&percent_encode(proj));
+        }
+        self.request_json("GET", &path, None::<&()>)
     }
 
     fn send<B: Serialize>(

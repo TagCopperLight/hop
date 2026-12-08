@@ -1,0 +1,5 @@
+listen = "0.0.0.0:8081"
+data_dir = "/var/lib/hop-web"
+origin = "https://hop.example.com"
+server = "http://hop:8080"
+name = "web"

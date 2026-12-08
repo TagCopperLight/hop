@@ -40,3 +40,15 @@ export interface MeResponse {
     acts: boolean;
   };
 }
+
+export interface MirroredItem {
+  id: string;
+  source: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  project_path: string | null;
+  updated_at: string;
+  synced_at: string;
+}
