@@ -14,7 +14,7 @@ use futures_util::Stream;
 use hop_api::keys::{HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, verify_request};
 use hop_api::{
     AddDependency, ChangeEvent, CompleteTaskResponse, CreateProject, CreateTask, HealthResponse,
-    MirroredItem, Project, Task, UpdateMirror, UpdateProject, UpdateTask,
+    MirrorDependency, MirroredItem, Project, Task, UpdateMirror, UpdateProject, UpdateTask,
 };
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -68,6 +68,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/projects", get(list_projects).post(create_project))
         .route("/v1/projects/{id}", patch(update_project))
         .route("/v1/mirrors", get(list_mirrors).patch(update_mirror))
+        .route(
+            "/v1/mirrors/dependencies",
+            post(add_mirror_dependency).delete(remove_mirror_dependency),
+        )
         .route("/v1/events", get(stream_events))
         .layer(middleware::from_fn_with_state(state.clone(), auth_layer));
 
@@ -346,29 +350,60 @@ struct ListMirrorsQuery {
     project: Option<String>,
     #[serde(default = "default_true")]
     include_subprojects: bool,
+    today: Option<String>,
 }
 
 async fn list_mirrors(
     State(state): State<AppState>,
     Query(query): Query<ListMirrorsQuery>,
 ) -> Result<Json<Vec<MirroredItem>>, ApiError> {
+    let today = parse_optional_date_override(query.today.as_deref())
+        .map_err(|e| StoreError::BadRequest(e.to_string()))?;
     let store = state.store.lock().unwrap();
     Ok(Json(store.list_mirrors(
         query.project.as_deref(),
         query.include_subprojects,
+        today,
     )?))
 }
 
 async fn update_mirror(
     State(state): State<AppState>,
+    Query(query): Query<DateQuery>,
     Json(body): Json<UpdateMirror>,
 ) -> Result<Json<MirroredItem>, ApiError> {
+    let today = parse_optional_date_override(query.today.as_deref())
+        .map_err(|e| StoreError::BadRequest(e.to_string()))?;
     let item = {
         let store = state.store.lock().unwrap();
-        store.update_mirror(body)?
+        store.update_mirror(body, today)?
     };
     state.emit("mirrors.synced", Uuid::nil());
     Ok(Json(item))
+}
+
+async fn add_mirror_dependency(
+    State(state): State<AppState>,
+    Json(body): Json<MirrorDependency>,
+) -> Result<StatusCode, ApiError> {
+    {
+        let store = state.store.lock().unwrap();
+        store.add_mirror_dependency(&body.mirror_id, body.blocker_id)?;
+    }
+    state.emit("mirrors.synced", Uuid::nil());
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_mirror_dependency(
+    State(state): State<AppState>,
+    Query(query): Query<MirrorDependency>,
+) -> Result<StatusCode, ApiError> {
+    {
+        let store = state.store.lock().unwrap();
+        store.remove_mirror_dependency(&query.mirror_id, query.blocker_id)?;
+    }
+    state.emit("mirrors.synced", Uuid::nil());
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn stream_events(

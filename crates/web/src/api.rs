@@ -51,6 +51,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/projects", get(proxy_api).post(proxy_api))
         .route("/api/projects/{id}", axum::routing::patch(proxy_api))
         .route("/api/mirrors", get(proxy_api).patch(proxy_api))
+        .route(
+            "/api/mirrors/dependencies",
+            post(proxy_api).delete(proxy_api),
+        )
         .with_state(app)
 }
 

@@ -11,7 +11,7 @@ import { CaptureBar } from "./capture";
 import { todayIso } from "./dates";
 import { DevicesPage } from "./devices";
 import { TaskDrawer } from "./drawer";
-import { EntryFrame, LoginScreen, PairScreen } from "./entry";
+import { LoginScreen, PairScreen } from "./entry";
 import { MirrorDrawer } from "./mirror_drawer";
 import { routeHref, useRoute } from "./router";
 import { TaskViews } from "./tasks";
@@ -28,18 +28,29 @@ interface ProjectNode {
   children: ProjectNode[];
 }
 
-function buildProjectTree(projects: Project[], tasks: Task[], showArchived: boolean): ProjectNode[] {
+function buildProjectTree(
+  projects: Project[],
+  tasks: Task[],
+  mirrors: MirroredItem[],
+  showArchived: boolean,
+): ProjectNode[] {
   const filtered = projects.filter((p) => showArchived || !p.archived);
   const byPath = new Map<string, ProjectNode>();
 
   const countFor = (path: string) => {
     const prefix = `${path}/`;
-    return tasks.filter(
+    const taskCount = tasks.filter(
       (t) =>
         t.status === "open" &&
         t.ready &&
         (t.project_path === path || (t.project_path?.startsWith(prefix) ?? false)),
     ).length;
+    const mirrorCount = mirrors.filter(
+      (m) =>
+        m.ready &&
+        (m.project_path === path || (m.project_path?.startsWith(prefix) ?? false)),
+    ).length;
+    return taskCount + mirrorCount;
   };
 
   for (const p of filtered) {
@@ -258,12 +269,23 @@ function Shell({ me, onSessionExpired }: { me: MeResponse["device"]; onSessionEx
       if (t.wait_until !== null && t.wait_until > today) waiting++;
       if (t.blocked_by.length > 0) blocked++;
     }
+    for (const m of mirrors) {
+      if (m.icebox) {
+        icebox++;
+        continue;
+      }
+      if (m.project_path === null && m.ready) noProjectReady++;
+      if (m.ready) ready++;
+      if (m.due !== null) due++;
+      if (m.wait_until !== null && m.wait_until > today) waiting++;
+      if (m.blocked_by.length > 0) blocked++;
+    }
     return { inbox, ready, due, waiting, blocked, icebox, done, mirrors: mirrors.length, noProjectReady };
   }, [tasks, mirrors, today]);
 
   const projectTree = useMemo(
-    () => buildProjectTree(projects, tasks, showArchived),
-    [projects, tasks, showArchived],
+    () => buildProjectTree(projects, tasks, mirrors, showArchived),
+    [projects, tasks, mirrors, showArchived],
   );
   const archivedCount = useMemo(() => projects.filter((p) => p.archived).length, [projects]);
 
@@ -590,10 +612,15 @@ function Shell({ me, onSessionExpired }: { me: MeResponse["device"]; onSessionEx
         <TaskDrawer
           task={editing}
           allTasks={tasks}
+          allMirrors={mirrors}
           projects={projects}
           today={today}
           canAct={canAct}
           onSelectTask={setEditing}
+          onSelectMirror={(m) => {
+            setEditing(null);
+            setEditingMirror(m);
+          }}
           onClose={() => setEditing(null)}
           onToggleDone={toggleDone}
           onSaved={loadData}
@@ -603,9 +630,14 @@ function Shell({ me, onSessionExpired }: { me: MeResponse["device"]; onSessionEx
       {editingMirror && (
         <MirrorDrawer
           mirror={editingMirror}
+          allTasks={tasks}
           projects={projects}
           today={today}
           canAct={canAct}
+          onSelectTask={(t) => {
+            setEditingMirror(null);
+            setEditing(t);
+          }}
           onClose={() => setEditingMirror(null)}
           onSaved={loadData}
         />
@@ -645,12 +677,7 @@ function Gate() {
   }, [checkAuth]);
 
   if (auth === "loading") {
-    return (
-      <>
-        <EntryFrame />
-        <Toasts />
-      </>
-    );
+    return <Toasts />;
   }
 
   if (auth === "login") {

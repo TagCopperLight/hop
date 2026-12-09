@@ -18,7 +18,7 @@ The server periodically polls GitHub using a read-only token and caches matching
 - **By repository**: mirror all open issues in explicitly listed repositories, optionally mapped to a hop project (for example, `owner/repo` → `dev/repo`).
 - **By user involvement**: mirror open issues assigned to or created by the user across GitHub, landing in a default project or a dedicated external section.
 
-Mirrored items appear alongside native tasks in project and overview views, visually distinguished as external and clickable to open on GitHub.
+Mirrored items appear alongside native tasks in project and overview views, visually distinguished as external and clickable to open on GitHub. Each mirrored item displays its read-only issue description and can hold local scheduling metadata (project, due date, `wait_until`, icebox, and dependencies on tasks) that never writes back upstream.
 
 ## Choices
 

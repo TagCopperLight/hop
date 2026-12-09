@@ -362,6 +362,12 @@ pub struct ChangeEvent {
     pub id: Uuid,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MirrorDependency {
+    pub mirror_id: String,
+    pub blocker_id: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MirroredItem {
     pub id: String,
@@ -369,6 +375,8 @@ pub struct MirroredItem {
     pub repo: String,
     pub number: u64,
     pub title: String,
+    #[serde(default)]
+    pub body: Option<String>,
     pub url: String,
     pub project_path: Option<String>,
     #[serde(default)]
@@ -376,7 +384,13 @@ pub struct MirroredItem {
     #[serde(default)]
     pub wait_until: Option<String>,
     #[serde(default)]
-    pub notes: Option<String>,
+    pub icebox: bool,
+    #[serde(default)]
+    pub depends_on: Vec<Uuid>,
+    #[serde(default)]
+    pub blocked_by: Vec<Uuid>,
+    #[serde(default)]
+    pub ready: bool,
     pub updated_at: String,
     pub synced_at: String,
 }
@@ -402,12 +416,8 @@ pub struct UpdateMirror {
         deserialize_with = "deserialize_double_option"
     )]
     pub wait_until: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_double_option"
-    )]
-    pub notes: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icebox: Option<bool>,
 }
 
 #[cfg(test)]

@@ -14,6 +14,8 @@ use crate::http::AppState;
 struct GitHubIssue {
     number: u64,
     title: String,
+    #[serde(default)]
+    body: Option<String>,
     html_url: String,
     updated_at: String,
     #[serde(default)]
@@ -62,6 +64,7 @@ pub async fn sync_github_once(cfg: &GitHubMirrorConfig, state: &AppState) -> Res
             }
             let repo = extract_repo(&issue).unwrap_or_else(|| "github".into());
             let id = format!("github:{repo}#{}", issue.number);
+            let body = issue.body.filter(|b| !b.trim().is_empty());
             by_id.insert(
                 id.clone(),
                 MirroredItem {
@@ -70,11 +73,15 @@ pub async fn sync_github_once(cfg: &GitHubMirrorConfig, state: &AppState) -> Res
                     repo,
                     number: issue.number,
                     title: issue.title,
+                    body,
                     url: issue.html_url,
                     project_path: cfg.user_project.clone(),
                     due: None,
                     wait_until: None,
-                    notes: None,
+                    icebox: false,
+                    depends_on: Vec::new(),
+                    blocked_by: Vec::new(),
+                    ready: true,
                     updated_at: issue.updated_at,
                     synced_at: synced_at.clone(),
                 },
@@ -93,6 +100,7 @@ pub async fn sync_github_once(cfg: &GitHubMirrorConfig, state: &AppState) -> Res
                 continue;
             }
             let id = format!("github:{}#{}", rule.repo, issue.number);
+            let body = issue.body.filter(|b| !b.trim().is_empty());
             by_id.insert(
                 id.clone(),
                 MirroredItem {
@@ -101,11 +109,15 @@ pub async fn sync_github_once(cfg: &GitHubMirrorConfig, state: &AppState) -> Res
                     repo: rule.repo.clone(),
                     number: issue.number,
                     title: issue.title,
+                    body,
                     url: issue.html_url,
                     project_path: rule.project.clone(),
                     due: None,
                     wait_until: None,
-                    notes: None,
+                    icebox: false,
+                    depends_on: Vec::new(),
+                    blocked_by: Vec::new(),
+                    ready: true,
                     updated_at: issue.updated_at,
                     synced_at: synced_at.clone(),
                 },

@@ -47,11 +47,15 @@ export interface MirroredItem {
   repo: string;
   number: number;
   title: string;
+  body: string | null;
   url: string;
   project_path: string | null;
   due: string | null;
   wait_until: string | null;
-  notes: string | null;
+  icebox: boolean;
+  depends_on: string[];
+  blocked_by: string[];
+  ready: boolean;
   updated_at: string;
   synced_at: string;
 }

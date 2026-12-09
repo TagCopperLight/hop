@@ -20,22 +20,17 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
   const defaultProject = route.kind === "project" ? route.path : "";
   const defaultIcebox = route.kind === "view" && route.view === "icebox";
   const [title, setTitle] = useState("");
-  const [project, setProject] = useState(defaultProject);
+  const [projectChoice, setProjectChoice] = useState<{ base: string; value: string } | null>(null);
   const [due, setDue] = useState("");
   const [waitUntil, setWaitUntil] = useState("");
-  const [icebox, setIcebox] = useState(defaultIcebox);
+  const [iceboxChoice, setIceboxChoice] = useState<{ base: boolean; value: boolean } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [openMenu, setOpenMenu] = useState<"project" | "due" | "wait" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const wrapRef = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
-    setProject(defaultProject);
-  }, [defaultProject]);
-
-  useEffect(() => {
-    setIcebox(defaultIcebox);
-  }, [defaultIcebox]);
+  const project = projectChoice && projectChoice.base === defaultProject ? projectChoice.value : defaultProject;
+  const icebox = iceboxChoice && iceboxChoice.base === defaultIcebox ? iceboxChoice.value : defaultIcebox;
 
   const hasMeta = Boolean((project && project !== defaultProject) || due || waitUntil || icebox !== defaultIcebox);
   const showMeta = expanded || hasMeta || title.length > 0;
@@ -85,10 +80,10 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
         status: icebox ? "icebox" : "open",
       });
       setTitle("");
-      setProject(defaultProject);
+      setProjectChoice(null);
       setDue("");
       setWaitUntil("");
-      setIcebox(defaultIcebox);
+      setIceboxChoice(null);
       setOpenMenu(null);
       setExpanded(false);
       inputRef.current?.blur();
@@ -177,7 +172,7 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
                   projects={projects}
                   value={project}
                   onSelect={(path) => {
-                    setProject(path);
+                    setProjectChoice({ base: defaultProject, value: path });
                     setOpenMenu(null);
                   }}
                 />
@@ -239,7 +234,7 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
             aria-label="Icebox"
             title={icebox ? "Icebox (on)" : "Icebox (off)"}
             aria-pressed={icebox}
-            onClick={() => setIcebox((prev) => !prev)}
+            onClick={() => setIceboxChoice({ base: defaultIcebox, value: !icebox })}
           >
             <SnowIcon />
           </button>

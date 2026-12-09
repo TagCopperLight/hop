@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use axum::routing::get;
 use axum::{Json, Router};
 use hop_api::keys::generate_key;
-use hop_api::{CreateTask, MirroredItem, ViewKind};
+use hop_api::{CreateTask, MirroredItem, UpdateMirror, ViewKind};
 use hop_server::config::{AuthorizedView, GitHubMirrorConfig, GitHubRepoRule};
 use hop_server::db::Store;
 use hop_server::http::AppState;
@@ -21,6 +21,7 @@ async fn github_mirror_sync_and_removal() {
         json!({
             "number": 12,
             "title": "Fix wildcard TLS",
+            "body": "Renew the wildcard cert\n\n- check Caddy\n- check CoreDNS",
             "html_url": "https://github.com/owner/repo/issues/12",
             "updated_at": "2026-12-08T10:00:00Z"
         }),
@@ -78,6 +79,7 @@ async fn github_mirror_sync_and_removal() {
         }],
     };
 
+    let today: Date = "2026-12-08".parse().unwrap();
     let count = sync_github_once(&cfg, &state).await.unwrap();
     assert_eq!(count, 2);
 
@@ -85,18 +87,79 @@ async fn github_mirror_sync_and_removal() {
         .store
         .lock()
         .unwrap()
-        .list_mirrors(None, true)
+        .list_mirrors(None, true, today)
         .unwrap();
     assert_eq!(all.len(), 2);
     let dev_only = state
         .store
         .lock()
         .unwrap()
-        .list_mirrors(Some("dev"), true)
+        .list_mirrors(Some("dev"), true, today)
         .unwrap();
     assert_eq!(dev_only.len(), 1);
     assert_eq!(dev_only[0].number, 12);
     assert_eq!(dev_only[0].project_path.as_deref(), Some("dev/repo"));
+    assert!(dev_only[0].body.as_deref().unwrap().contains("check Caddy"));
+    assert!(dev_only[0].ready);
+
+    let mirror_id = dev_only[0].id.clone();
+    let blocker = state
+        .store
+        .lock()
+        .unwrap()
+        .create_task(
+            CreateTask {
+                title: "Prerequisite".into(),
+                ..Default::default()
+            },
+            today,
+        )
+        .unwrap();
+    state
+        .store
+        .lock()
+        .unwrap()
+        .add_mirror_dependency(&mirror_id, blocker.id)
+        .unwrap();
+    let blocked = state
+        .store
+        .lock()
+        .unwrap()
+        .list_mirrors(Some("dev"), true, today)
+        .unwrap();
+    assert!(!blocked[0].ready);
+    assert_eq!(blocked[0].blocked_by, vec![blocker.id]);
+
+    state
+        .store
+        .lock()
+        .unwrap()
+        .complete_task(blocker.id, today)
+        .unwrap();
+    let unblocked = state
+        .store
+        .lock()
+        .unwrap()
+        .list_mirrors(Some("dev"), true, today)
+        .unwrap();
+    assert!(unblocked[0].ready);
+    assert!(unblocked[0].blocked_by.is_empty());
+
+    let iced = state
+        .store
+        .lock()
+        .unwrap()
+        .update_mirror(
+            UpdateMirror {
+                id: mirror_id.clone(),
+                icebox: Some(true),
+                ..Default::default()
+            },
+            today,
+        )
+        .unwrap();
+    assert!(iced.icebox);
+    assert!(!iced.ready);
 
     repo_issues.lock().unwrap().clear();
     let count = sync_github_once(&cfg, &state).await.unwrap();
@@ -105,7 +168,7 @@ async fn github_mirror_sync_and_removal() {
         .store
         .lock()
         .unwrap()
-        .list_mirrors(Some("dev"), true)
+        .list_mirrors(Some("dev"), true, today)
         .unwrap();
     assert!(dev_after.is_empty());
 }

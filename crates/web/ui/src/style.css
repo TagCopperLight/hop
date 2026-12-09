@@ -2038,6 +2038,31 @@ a.tag:hover {
   text-underline-offset: 2px;
 }
 
+.md-quote {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line);
+  color: var(--text-2);
+}
+
+.md-check-item {
+  list-style: none;
+  margin-left: -18px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.md-check {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.md-check.done {
+  color: var(--green);
+}
+
 .rec-editor {
   display: flex;
   flex-direction: column;

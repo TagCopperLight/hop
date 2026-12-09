@@ -507,7 +507,7 @@ export function Sheet({
 
 function renderInlineMarkdown(text: string): ComponentChildren[] {
   const parts: ComponentChildren[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
   let last = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(text)) !== null) {
@@ -519,6 +519,10 @@ function renderInlineMarkdown(text: string): ComponentChildren[] {
       parts.push(<code>{token.slice(1, -1)}</code>);
     } else if (token.startsWith("**")) {
       parts.push(<strong>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith("~~")) {
+      parts.push(<del>{token.slice(2, -2)}</del>);
+    } else if (token.startsWith("*")) {
+      parts.push(<em>{token.slice(1, -1)}</em>);
     } else if (token.startsWith("[")) {
       const m = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(token);
       if (m) {
@@ -562,24 +566,62 @@ export function MarkdownPreview({ text }: { text: string }) {
       );
       continue;
     }
-    if (/^#{1,3}\s+/.test(line)) {
-      const content = line.replace(/^#{1,3}\s+/, "");
+    if (/^#{1,6}\s+/.test(line)) {
+      const content = line.replace(/^#{1,6}\s+/, "");
       blocks.push(<h4 class="md-h">{renderInlineMarkdown(content)}</h4>);
       i++;
+      continue;
+    }
+    if (/^>\s?/.test(line)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^>\s?/, ""));
+        i++;
+      }
+      blocks.push(<blockquote class="md-quote">{renderInlineMarkdown(quoteLines.join(" "))}</blockquote>);
       continue;
     }
     if (/^[-*]\s+/.test(line)) {
       const items: ComponentChildren[] = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
         const content = lines[i].replace(/^[-*]\s+/, "");
-        items.push(<li>{renderInlineMarkdown(content)}</li>);
+        const check = /^\[([ xX])\]\s+(.*)$/.exec(content);
+        if (check) {
+          const checked = check[1].toLowerCase() === "x";
+          items.push(
+            <li class="md-check-item">
+              <span class={`md-check ${checked ? "done" : ""}`}>{checked ? "✓" : "○"}</span>
+              <span>{renderInlineMarkdown(check[2])}</span>
+            </li>,
+          );
+        } else {
+          items.push(<li>{renderInlineMarkdown(content)}</li>);
+        }
         i++;
       }
       blocks.push(<ul class="md-list">{items}</ul>);
       continue;
     }
+    if (/^\d+\.\s+/.test(line)) {
+      const items: ComponentChildren[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+        const content = lines[i].replace(/^\d+\.\s+/, "");
+        items.push(<li>{renderInlineMarkdown(content)}</li>);
+        i++;
+      }
+      blocks.push(<ol class="md-list">{items}</ol>);
+      continue;
+    }
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() !== "" && !lines[i].startsWith("```") && !/^[-*]\s+/.test(lines[i]) && !/^#{1,3}\s+/.test(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !lines[i].startsWith("```") &&
+      !/^[-*]\s+/.test(lines[i]) &&
+      !/^\d+\.\s+/.test(lines[i]) &&
+      !/^>\s?/.test(lines[i]) &&
+      !/^#{1,6}\s+/.test(lines[i])
+    ) {
       para.push(lines[i]);
       i++;
     }

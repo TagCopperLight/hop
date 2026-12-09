@@ -14,16 +14,18 @@ import {
   type RecurrenceKind,
 } from "./dates";
 import { ProjectField } from "./projects";
-import type { Project, Task, TaskStatus } from "./types";
-import { CheckIcon, CloseIcon, Confirm, KeyText, MarkdownPreview, Seg, Sheet, SnowIcon, toastErr, toastOk } from "./ui";
+import type { MirroredItem, Project, Task, TaskStatus } from "./types";
+import { CheckIcon, CloseIcon, Confirm, GitHubIssueIcon, KeyText, MarkdownPreview, Seg, Sheet, SnowIcon, toastErr, toastOk } from "./ui";
 
 interface TaskDrawerProps {
   task: Task;
   allTasks: Task[];
+  allMirrors: MirroredItem[];
   projects: Project[];
   today: string;
   canAct: boolean;
   onSelectTask: (task: Task) => void;
+  onSelectMirror: (mirror: MirroredItem) => void;
   onClose: () => void;
   onToggleDone: (task: Task) => Promise<void>;
   onSaved: () => Promise<void>;
@@ -44,10 +46,12 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export function TaskDrawer({
   task,
   allTasks,
+  allMirrors,
   projects,
   today,
   canAct,
   onSelectTask,
+  onSelectMirror,
   onClose,
   onToggleDone,
   onSaved,
@@ -169,6 +173,11 @@ export function TaskDrawer({
   const unlocks = useMemo(
     () => allTasks.filter((t) => t.status !== "done" && t.depends_on.includes(task.id)),
     [allTasks, task.id],
+  );
+
+  const unlocksMirrors = useMemo(
+    () => allMirrors.filter((m) => m.depends_on.includes(task.id)),
+    [allMirrors, task.id],
   );
 
   const candidateBlockers = useMemo(() => {
@@ -542,9 +551,9 @@ export function TaskDrawer({
         </div>
       </div>
 
-      {unlocks.length > 0 && (
+      {(unlocks.length > 0 || unlocksMirrors.length > 0) && (
         <div class="drawer-section">
-          <label class="field-label">Unlocks ({unlocks.length})</label>
+          <label class="field-label">Unlocks ({unlocks.length + unlocksMirrors.length})</label>
           <div class="dep-panel">
             {unlocks.map((child) => (
               <div class="dep-row" key={child.id}>
@@ -553,6 +562,19 @@ export function TaskDrawer({
                   {child.title}
                 </button>
                 {child.project_path && <span class="mono muted small">{child.project_path}</span>}
+              </div>
+            ))}
+            {unlocksMirrors.map((child) => (
+              <div class="dep-row" key={child.id}>
+                <span class="mirror-head-icon" aria-hidden="true">
+                  <GitHubIssueIcon />
+                </span>
+                <button type="button" class="dep-link" onClick={() => onSelectMirror(child)}>
+                  {child.title}
+                </button>
+                <span class="mono muted small">
+                  {child.repo}#{child.number}
+                </span>
               </div>
             ))}
           </div>

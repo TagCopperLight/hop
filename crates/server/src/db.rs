@@ -100,6 +100,7 @@ impl Store {
                  repo TEXT NOT NULL,
                  number INTEGER NOT NULL,
                  title TEXT NOT NULL,
+                 body TEXT,
                  url TEXT NOT NULL,
                  project_path TEXT,
                  updated_at TEXT NOT NULL,
@@ -111,13 +112,36 @@ impl Store {
                  project_path TEXT,
                  due TEXT,
                  wait_until TEXT,
-                 notes TEXT
+                 notes TEXT,
+                 icebox INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS mirror_dependencies (
+                 mirror_id TEXT NOT NULL,
+                 blocker_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                 PRIMARY KEY (mirror_id, blocker_id)
              );
              CREATE TABLE IF NOT EXISTS notification_log (
                  dedup_key TEXT PRIMARY KEY,
                  sent_at TEXT NOT NULL
              );",
         )?;
+        self.ensure_column("mirrors", "body", "TEXT")?;
+        self.ensure_column("mirror_meta", "icebox", "INTEGER NOT NULL DEFAULT 0")?;
+        Ok(())
+    }
+
+    fn ensure_column(&self, table: &str, column: &str, col_def: &str) -> Result<()> {
+        let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let exists = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(|r| r.ok())
+            .any(|name| name == column);
+        if !exists {
+            self.conn.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {column} {col_def}"),
+                [],
+            )?;
+        }
         Ok(())
     }
 
@@ -541,14 +565,15 @@ impl Store {
                 _ => None,
             };
             self.conn.execute(
-                "INSERT INTO mirrors (id, source, repo, number, title, url, project_path, updated_at, synced_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO mirrors (id, source, repo, number, title, body, url, project_path, updated_at, synced_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     item.id,
                     item.source,
                     item.repo,
                     item.number as i64,
                     item.title,
+                    item.body,
                     item.url,
                     project_path,
                     item.updated_at,
@@ -563,6 +588,7 @@ impl Store {
         &self,
         project_filter: Option<&str>,
         include_subprojects: bool,
+        today: Date,
     ) -> StoreResult<Vec<MirroredItem>> {
         let normalized_project = match project_filter {
             Some(raw) if !raw.trim().is_empty() => Some(
@@ -570,36 +596,84 @@ impl Store {
             ),
             _ => None,
         };
+
+        let mut task_statuses: HashMap<Uuid, TaskStatus> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare("SELECT id, status FROM tasks")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (id_str, status_str) = row?;
+                let id = parse_uuid(&id_str)?;
+                let status: TaskStatus = status_str.parse().map_err(StoreError::Internal)?;
+                task_statuses.insert(id, status);
+            }
+        }
+
+        let mut mirror_deps: HashMap<String, Vec<Uuid>> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT mirror_id, blocker_id FROM mirror_dependencies ORDER BY blocker_id",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (mid, bid_str) = row?;
+                mirror_deps
+                    .entry(mid)
+                    .or_default()
+                    .push(parse_uuid(&bid_str)?);
+            }
+        }
+
+        let today_str = today.to_string();
         let mut stmt = self.conn.prepare(
-            "SELECT m.id, m.source, m.repo, m.number, m.title, m.url,
+            "SELECT m.id, m.source, m.repo, m.number, m.title, m.body, m.url,
                     CASE WHEN mm.project_override = 1 THEN mm.project_path ELSE m.project_path END,
-                    mm.due, mm.wait_until, mm.notes,
+                    mm.due, mm.wait_until, COALESCE(mm.icebox, 0),
                     m.updated_at, m.synced_at
              FROM mirrors m
              LEFT JOIN mirror_meta mm ON mm.mirror_id = m.id
              ORDER BY m.repo ASC, m.number ASC",
         )?;
         let rows = stmt.query_map([], |row| {
-            Ok(MirroredItem {
-                id: row.get(0)?,
-                source: row.get(1)?,
-                repo: row.get(2)?,
-                number: row.get::<_, i64>(3)? as u64,
-                title: row.get(4)?,
-                url: row.get(5)?,
-                project_path: row.get(6)?,
-                due: row.get(7)?,
-                wait_until: row.get(8)?,
-                notes: row.get(9)?,
-                updated_at: row.get(10)?,
-                synced_at: row.get(11)?,
-            })
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)? as u64,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, Option<String>>(7)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, Option<String>>(9)?,
+                row.get::<_, i64>(10)? != 0,
+                row.get::<_, String>(11)?,
+                row.get::<_, String>(12)?,
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let item = row?;
+            let (
+                id,
+                source,
+                repo,
+                number,
+                title,
+                body,
+                url,
+                project_path,
+                due,
+                wait_until,
+                icebox,
+                updated_at,
+                synced_at,
+            ) = row?;
             if let Some(filter_path) = &normalized_project {
-                let Some(item_path) = &item.project_path else {
+                let Some(item_path) = &project_path else {
                     continue;
                 };
                 if include_subprojects {
@@ -612,14 +686,41 @@ impl Store {
                     continue;
                 }
             }
-            out.push(item);
+            let depends_on = mirror_deps.remove(&id).unwrap_or_default();
+            let blocked_by: Vec<Uuid> = depends_on
+                .iter()
+                .copied()
+                .filter(|blocker_id| task_statuses.get(blocker_id) != Some(&TaskStatus::Done))
+                .collect();
+            let deferred = wait_until
+                .as_deref()
+                .is_some_and(|w| w > today_str.as_str());
+            let ready = !icebox && !deferred && blocked_by.is_empty();
+            out.push(MirroredItem {
+                id,
+                source,
+                repo,
+                number,
+                title,
+                body,
+                url,
+                project_path,
+                due,
+                wait_until,
+                icebox,
+                depends_on,
+                blocked_by,
+                ready,
+                updated_at,
+                synced_at,
+            });
         }
         Ok(out)
     }
 
-    pub fn update_mirror(&self, patch: UpdateMirror) -> StoreResult<MirroredItem> {
+    pub fn update_mirror(&self, patch: UpdateMirror, today: Date) -> StoreResult<MirroredItem> {
         let existing = self
-            .list_mirrors(None, true)?
+            .list_mirrors(None, true, today)?
             .into_iter()
             .find(|m| m.id == patch.id)
             .ok_or_else(|| StoreError::NotFound(format!("mirror {} not found", patch.id)))?;
@@ -657,34 +758,63 @@ impl Store {
             Some(None) => None,
             None => existing.wait_until,
         };
-        let notes = match patch.notes {
-            Some(n) => n,
-            None => existing.notes,
-        };
+        let icebox = patch.icebox.unwrap_or(existing.icebox);
 
         self.conn.execute(
-            "INSERT INTO mirror_meta (mirror_id, project_override, project_path, due, wait_until, notes)
+            "INSERT INTO mirror_meta (mirror_id, project_override, project_path, due, wait_until, icebox)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(mirror_id) DO UPDATE SET
                project_override = excluded.project_override,
                project_path = excluded.project_path,
                due = excluded.due,
                wait_until = excluded.wait_until,
-               notes = excluded.notes",
+               icebox = excluded.icebox",
             params![
                 patch.id,
                 project_override,
                 project_path,
                 due,
                 wait_until,
-                notes
+                i64::from(icebox),
             ],
         )?;
 
-        self.list_mirrors(None, true)?
+        self.list_mirrors(None, true, today)?
             .into_iter()
             .find(|m| m.id == patch.id)
             .ok_or_else(|| StoreError::NotFound(format!("mirror {} not found", patch.id)))
+    }
+
+    pub fn add_mirror_dependency(&self, mirror_id: &str, blocker_id: Uuid) -> StoreResult<()> {
+        self.ensure_mirror_exists(mirror_id)?;
+        self.ensure_task_exists(blocker_id)?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO mirror_dependencies (mirror_id, blocker_id) VALUES (?1, ?2)",
+            params![mirror_id, blocker_id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_mirror_dependency(&self, mirror_id: &str, blocker_id: Uuid) -> StoreResult<()> {
+        self.ensure_mirror_exists(mirror_id)?;
+        self.conn.execute(
+            "DELETE FROM mirror_dependencies WHERE mirror_id = ?1 AND blocker_id = ?2",
+            params![mirror_id, blocker_id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    fn ensure_mirror_exists(&self, id: &str) -> StoreResult<()> {
+        let exists: Option<String> = self
+            .conn
+            .query_row("SELECT id FROM mirrors WHERE id = ?1", params![id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Err(StoreError::NotFound(format!("mirror {id} not found")));
+        }
+        Ok(())
     }
 
     pub fn was_notified(&self, dedup_key: &str) -> StoreResult<bool> {
