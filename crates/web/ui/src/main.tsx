@@ -88,14 +88,14 @@ function ProjectTreeList({
   nodes,
   depth,
   activePath,
-  collapsed,
+  expanded,
   onToggle,
   onSelect,
 }: {
   nodes: ProjectNode[];
   depth: number;
   activePath: string | null;
-  collapsed: Record<string, boolean>;
+  expanded: Record<string, boolean>;
   onToggle: (path: string) => void;
   onSelect?: () => void;
 }) {
@@ -103,7 +103,7 @@ function ProjectTreeList({
     <>
       {nodes.map((node) => {
         const hasChildren = node.children.length > 0;
-        const isCollapsed = Boolean(collapsed[node.path]);
+        const isOpen = Boolean(expanded[node.path]);
         const isActive = activePath === node.path;
         return (
           <div key={node.path} class={`proj-branch depth-${Math.min(depth, 3)}`}>
@@ -112,10 +112,10 @@ function ProjectTreeList({
                 <button
                   type="button"
                   class="proj-chev"
-                  aria-label={isCollapsed ? `Expand ${node.name}` : `Collapse ${node.name}`}
+                  aria-label={isOpen ? `Collapse ${node.name}` : `Expand ${node.name}`}
                   onClick={() => onToggle(node.path)}
                 >
-                  <ChevronIcon open={!isCollapsed} />
+                  <ChevronIcon open={isOpen} />
                 </button>
               ) : (
                 <span class="proj-chev-spacer" aria-hidden="true" />
@@ -129,12 +129,12 @@ function ProjectTreeList({
                 {node.count > 0 && <span class="nav-count">{node.count}</span>}
               </a>
             </div>
-            {hasChildren && !isCollapsed && (
+            {hasChildren && isOpen && (
               <ProjectTreeList
                 nodes={node.children}
                 depth={depth + 1}
                 activePath={activePath}
-                collapsed={collapsed}
+                expanded={expanded}
                 onToggle={onToggle}
                 onSelect={onSelect}
               />
@@ -157,7 +157,7 @@ function Shell({ me, onSessionExpired }: { me: MeResponse["device"]; onSessionEx
   const [editingMirror, setEditingMirror] = useState<MirroredItem | null>(null);
   const [disconnected, setDisconnected] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const [showArchived, setShowArchived] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const captureInputRef = useRef<HTMLInputElement>(null);
@@ -360,6 +360,16 @@ function Shell({ me, onSessionExpired }: { me: MeResponse["device"]; onSessionEx
 
   const activeProjectPath = route.kind === "project" ? route.path : null;
 
+  useEffect(() => {
+    if (!activeProjectPath) return;
+    const parts = activeProjectPath.split("/");
+    setExpandedProjects((prev) => {
+      const next = { ...prev };
+      for (let i = 1; i < parts.length; i++) next[parts.slice(0, i).join("/")] = true;
+      return next;
+    });
+  }, [activeProjectPath]);
+
   const sidebarContent = (onSelect?: () => void) => (
     <>
       <div class="nav-section">
@@ -413,9 +423,9 @@ function Shell({ me, onSessionExpired }: { me: MeResponse["device"]; onSessionEx
             nodes={projectTree}
             depth={0}
             activePath={activeProjectPath}
-            collapsed={collapsedProjects}
+            expanded={expandedProjects}
             onToggle={(path) =>
-              setCollapsedProjects((prev) => ({ ...prev, [path]: !prev[path] }))
+              setExpandedProjects((prev) => ({ ...prev, [path]: !prev[path] }))
             }
             onSelect={onSelect}
           />
