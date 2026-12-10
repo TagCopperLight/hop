@@ -24,7 +24,8 @@ pub async fn serve(cfg: ServerConfig) -> Result<()> {
     let store = Store::open(&db_path)?;
     let state = AppState::new(store, views);
     if let Some(gh) = cfg.mirrors.github.clone() {
-        mirrors::spawn_github_poller(gh, state.clone());
+        let token = gh.resolve_token()?;
+        mirrors::spawn_github_poller(gh, token, state.clone());
     }
     if let Some(psst) = cfg.psst.clone() {
         notify::spawn_psst_notifier(psst, key, state.clone());

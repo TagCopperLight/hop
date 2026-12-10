@@ -67,8 +67,9 @@ async fn github_mirror_sync_and_removal() {
     let store = Store::open_in_memory().unwrap();
     let state = AppState::new(store, BTreeMap::<String, AuthorizedView>::new());
     let cfg = GitHubMirrorConfig {
-        token: Some("test-token".into()),
+        token: None,
         token_env: None,
+        token_file: None,
         api_base: format!("http://{addr}"),
         interval_secs: 300,
         user_issues: true,
@@ -80,7 +81,9 @@ async fn github_mirror_sync_and_removal() {
     };
 
     let today: Date = "2026-12-08".parse().unwrap();
-    let count = sync_github_once(&cfg, &state).await.unwrap();
+    let count = sync_github_once(&cfg, Some("test-token"), &state)
+        .await
+        .unwrap();
     assert_eq!(count, 2);
 
     let all: Vec<MirroredItem> = state
@@ -162,7 +165,9 @@ async fn github_mirror_sync_and_removal() {
     assert!(!iced.ready);
 
     repo_issues.lock().unwrap().clear();
-    let count = sync_github_once(&cfg, &state).await.unwrap();
+    let count = sync_github_once(&cfg, Some("test-token"), &state)
+        .await
+        .unwrap();
     assert_eq!(count, 1);
     let dev_after = state
         .store
