@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "hop-api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1330,7 +1330,7 @@ dependencies = [
 
 [[package]]
 name = "hop-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "hop-server"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1367,7 +1367,7 @@ dependencies = [
 
 [[package]]
 name = "hop-web"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
