@@ -31,10 +31,11 @@ jobs:
           fi
           gh run watch "$run" --exit-status
           gh run download "$run" --name hop-x86_64
+          gh run download "$run" --name hop-android
       - run: |
           mv hop hop-x86_64
-          sha256sum hop-x86_64 > SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" hop-x86_64 SHA256SUMS --generate-notes
+          sha256sum hop-x86_64 hop-android.apk > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" hop-x86_64 hop-android.apk SHA256SUMS --generate-notes
 
   image:
     runs-on: ubuntu-24.04

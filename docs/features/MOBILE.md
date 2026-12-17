@@ -1,25 +1,30 @@
 # Mobile
 
-Phone client for on-the-go capture, home-screen visibility, and offline use. Part of [HOP](../HOP.md).
+The Android app that hosts the web app without browser chrome and provides native entry points such as home-screen widgets. Part of [HOP](../HOP.md).
 
 ## Requirements
 
-1. Provides a home-screen widget showing current tasks at a glance with one-tap capture.
-2. Capturing or checking off tasks works without network connectivity; mutations queue locally and sync automatically once the server is reachable.
-3. Built as a native app from the start if required for reliable widgets and offline queuing.
+1. Shows the web app's UI directly inside a native shell so the two never diverge.
+2. Enrolls through the web app's device approval code without requiring a passkey inside the WebView, and stays signed in within the session length.
+3. Sends no notifications of its own; due and digest alerts remain handled by `psst`.
+4. Planned: provides a native home-screen widget showing current tasks at a glance with one-tap capture.
 
 ## Design
 
-### Home-screen widget
+### Shell and WebView
 
-Displays a compact list of actionable/due items and a `+` button for immediate capture without navigating through menus.
+The app is a thin native Kotlin shell hosting a full-screen WebView pointed at the user's `hop-web` address. It handles Android back-gesture navigation, opens external links in the system browser, and supports deep-linking to a task or capture view.
 
-*Open question*: the exact items/count shown on the widget will be designed alongside the desktop bar indicator.
+### Enrollment and authentication
 
-### Offline queue
+On first launch, the app asks for the `hop-web` address and requests a short enrollment code. Approving that code from an existing acting device (confirmed with a passkey) or from the web app's container CLI issues a session token directly to the app. The app injects that session into the WebView and reuses it for native components such as home-screen widgets. Removing the device from Settings revokes its session at once.
 
-Every write (create task, mark done, edit) is written to a local queue with a client-generated ID/operation key and applied optimistically to the local cache. When connectivity returns, the client replays queued operations in order against the server and reconciles with the server's state.
+### Home-screen widget (planned)
+
+A native Android widget displaying a compact list of actionable or due items and a `+` button for immediate capture without navigating through menus, talking directly to `hop-web`'s API with the device's session token.
 
 ## Choices
 
-- **Native app on the table from v1.** PWAs cannot provide reliable home-screen widgets or background sync on mobile OSes; if native is needed for the widget and offline queue, build it natively rather than deferring it indefinitely.
+- **Thin native shell with a WebView, not a separate native UI or bundled hybrid app.** Keeps the UI identical to `hop-web` with zero duplication and no APK rebuilds when the web UI changes, while still allowing native Android home-screen widgets.
+- **No notifications in the hop app.** `hop-server` already sends daily digests and overdue alerts to `psst`, so keeping all notifications in `psst` avoids duplicate alerts and removes the need for background push plumbing in `hop`.
+- **Device-code pairing without an in-WebView passkey.** Android's WebView does not support WebAuthn reliably. Confirming the approval code with a passkey on an existing device already proves ownership, and the issued token works for both the WebView and future widgets.

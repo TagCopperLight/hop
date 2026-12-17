@@ -5,7 +5,7 @@ The browser view for organizing, triaging, and reviewing tasks. Part of [HOP](..
 ## Requirements
 
 1. Runs in its own container, connects to the server as a view with its own Ed25519 key, and serves browsers.
-2. Devices enroll with a one-time approval code (approved on the CLI for the first device, or from an existing device afterwards) and authenticate with passkeys.
+2. Devices enroll with a one-time approval code (approved on the CLI for the first device, or from an existing device afterwards) and authenticate with passkeys. Native mobile clients ([MOBILE](MOBILE.md)) receive a session token directly upon approval without needing a passkey inside a WebView.
 3. Loads fast and stays responsive on both desktop and mobile browsers.
 4. Makes triaging Inbox, checking Ready/Due work, and browsing the project tree effortless.
 5. Shows why a task is blocked or waiting, and makes adding or removing dependencies straightforward.

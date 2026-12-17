@@ -156,3 +156,132 @@ async fn pairing_proxy_and_static_assets() {
         .unwrap();
     assert_eq!(forbidden.status().as_u16(), 403);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_pairing_and_bearer_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let web_key = generate_key(&dir.path().join("web.key")).unwrap();
+
+    let mut views = BTreeMap::new();
+    views.insert(
+        "web".to_string(),
+        AuthorizedView {
+            key: web_key.public_key().clone(),
+            acts: true,
+        },
+    );
+    let server_state = AppState::new(Store::open_in_memory().unwrap(), views);
+    let server_addr = spawn_test_server(server_state).await.unwrap();
+
+    let settings = WebSettings {
+        listen: "127.0.0.1:0".into(),
+        data_dir: dir.path().to_path_buf(),
+        origin: "http://localhost".into(),
+        server: format!("http://{server_addr}"),
+        name: "web".into(),
+        session_secs: 3600,
+    };
+    let web_store = WebStore::open_in_memory().unwrap();
+    let app = App::with_parts(settings, web_store, web_key).unwrap();
+    let web_addr = spawn_test_web(app.clone()).await.unwrap();
+    let base = format!("http://{web_addr}");
+
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+
+    let mut pair = agent
+        .post(&format!("{base}/api/pair/start"))
+        .header("content-type", "application/json")
+        .send(serde_json::to_vec(&json!({ "hint": "Android (Pixel)" })).unwrap())
+        .unwrap();
+    assert_eq!(pair.status().as_u16(), 200);
+    let pairing_cookie = pair
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let pair_body: Value =
+        serde_json::from_str(&pair.body_mut().read_to_string().unwrap()).unwrap();
+    let code = pair_body["code"].as_str().unwrap().to_string();
+
+    let unapproved = agent
+        .post(&format!("{base}/api/pair/complete"))
+        .header("cookie", &pairing_cookie)
+        .send(&[])
+        .unwrap();
+    assert_eq!(unapproved.status().as_u16(), 403);
+
+    {
+        let store = app.store.lock().unwrap();
+        assert!(store.approve_pairing(&code, "Phone", true).unwrap());
+    }
+
+    let mut completed = agent
+        .post(&format!("{base}/api/pair/complete"))
+        .header("cookie", &pairing_cookie)
+        .send(&[])
+        .unwrap();
+    assert_eq!(completed.status().as_u16(), 200);
+    let body: Value =
+        serde_json::from_str(&completed.body_mut().read_to_string().unwrap()).unwrap();
+    assert_eq!(body["device"]["name"], "Phone");
+    assert_eq!(body["device"]["acts"], true);
+    let device_id = body["device"]["id"].as_str().unwrap().to_string();
+    let session_token = body["session_token"].as_str().unwrap().to_string();
+    assert!(!session_token.is_empty());
+    assert!(!body["device_token"].as_str().unwrap().is_empty());
+
+    let replay = agent
+        .post(&format!("{base}/api/pair/complete"))
+        .header("cookie", &pairing_cookie)
+        .send(&[])
+        .unwrap();
+    assert_eq!(replay.status().as_u16(), 401);
+
+    let mut me_bearer = agent
+        .get(&format!("{base}/api/me"))
+        .header("authorization", &format!("Bearer {session_token}"))
+        .call()
+        .unwrap();
+    assert_eq!(me_bearer.status().as_u16(), 200);
+    let me_json: Value =
+        serde_json::from_str(&me_bearer.body_mut().read_to_string().unwrap()).unwrap();
+    assert_eq!(me_json["device"]["name"], "Phone");
+
+    let mut created = agent
+        .post(&format!("{base}/api/tasks"))
+        .header("cookie", &format!("hop_session={session_token}"))
+        .header("content-type", "application/json")
+        .send(
+            serde_json::to_vec(&CreateTask {
+                title: "From Android".into(),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(created.status().as_u16(), 201);
+    let task: Task = serde_json::from_str(&created.body_mut().read_to_string().unwrap()).unwrap();
+    assert_eq!(task.title, "From Android");
+
+    let del = agent
+        .delete(&format!("{base}/api/devices/{device_id}"))
+        .header("authorization", &format!("Bearer {session_token}"))
+        .call()
+        .unwrap();
+    assert_eq!(del.status().as_u16(), 204);
+
+    let revoked = agent
+        .get(&format!("{base}/api/me"))
+        .header("authorization", &format!("Bearer {session_token}"))
+        .call()
+        .unwrap();
+    assert_eq!(revoked.status().as_u16(), 401);
+}

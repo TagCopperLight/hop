@@ -224,20 +224,32 @@ impl WebStore {
         Ok(token)
     }
 
-    pub fn session_device(&self, token: &str) -> Result<Option<Device>> {
+    pub fn session_device(&self, token: &str, ttl_secs: u64) -> Result<Option<Device>> {
         let hash = sha256_hex(token);
         let now = now_secs();
-        self.conn
+        let row: Option<(Device, i64)> = self
+            .conn
             .query_row(
-                "SELECT d.id, d.name, d.acts, d.created_at
+                "SELECT d.id, d.name, d.acts, d.created_at, s.expires_at
                  FROM sessions s
                  JOIN devices d ON d.id = s.device_id
                  WHERE s.token_hash = ?1 AND s.expires_at >= ?2",
                 params![hash, now],
-                row_to_device,
+                |row| Ok((row_to_device(row)?, row.get(4)?)),
             )
-            .optional()
-            .map_err(Into::into)
+            .optional()?;
+        let Some((device, expires_at)) = row else {
+            return Ok(None);
+        };
+        let half = (ttl_secs / 2) as i64;
+        if expires_at < now + half {
+            let new_expires = now + ttl_secs as i64;
+            self.conn.execute(
+                "UPDATE sessions SET expires_at = ?1 WHERE token_hash = ?2",
+                params![new_expires, hash],
+            )?;
+        }
+        Ok(Some(device))
     }
 
     pub fn add_passkey(&self, passkey: &Passkey) -> Result<()> {

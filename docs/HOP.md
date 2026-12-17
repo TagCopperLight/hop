@@ -9,8 +9,7 @@ hop is a personal task server that holds every task and project in one place, hi
 3. A task only appears as actionable when it is open, not deferred, not in the icebox, and every task it depends on is done.
 4. Capture takes minimal effort from any device, with no required fields beyond a title.
 5. External issue trackers are mirrored read-only; hop never writes back to them.
-6. A phone client can capture and edit tasks offline and sync them when back online.
-7. Agents can read and update tasks through the same server interface as the user.
+6. Agents can read and update tasks through the same server interface as the user.
 
 ## Concepts
 
@@ -32,7 +31,7 @@ flowchart LR
         web["Web app"]
         cli["CLI / Agents"]
         desktop["Desktop (bar + capture)"]
-        mobile["Phone (widget + offline queue)"]
+        mobile["Android app (WebView + widgets)"]
     end
     views <--> server[("hop server")]
     server -- "due & digest alerts" --> psst["psst"]
@@ -48,4 +47,4 @@ flowchart LR
 | [CLI](features/CLI.md)             | Terminal use and agent integration                                |
 | [WEB](features/WEB.md)             | Browser views for Inbox, Ready, Due, Projects, Blocked and Icebox |
 | [DESKTOP](features/DESKTOP.md)     | Top bar indicator and global quick-capture shortcut               |
-| [MOBILE](features/MOBILE.md)       | Phone app, home-screen widget and offline write queue             |
+| [MOBILE](features/MOBILE.md)       | Android app shell and planned home-screen widget                  |

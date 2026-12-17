@@ -2,3 +2,7 @@
 __pycache__/
 /crates/web/ui/node_modules
 /crates/web/ui/dist
+/android/.gradle
+/android/build
+/android/app/build
+/android/local.properties

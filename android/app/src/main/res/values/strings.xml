@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">hop</string>
+    <string name="setup_subtitle">Connect to your hop web server</string>
+    <string name="server_url_hint">https://hop.example.com</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="approval_hint">Approve this code in Settings on an existing device, or run hop-web approve in the container.</string>
+    <string name="waiting_approval">Waiting for approval…</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Retry</string>
+    <string name="change_server">Change server</string>
+    <string name="error_unreachable">Could not reach the server</string>
+    <string name="error_invalid_url">Enter a valid server URL</string>
+    <string name="error_pairing_expired">Pairing code expired. Try again.</string>
+    <string name="error_session_revoked">This device is no longer signed in. Pair again to continue.</string>
+</resources>

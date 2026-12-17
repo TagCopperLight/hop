@@ -26,6 +26,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/me", get(me))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/status", get(pair_status))
+        .route("/api/pair/complete", post(pair_complete))
         .route("/api/pair/passkey", post(pair_passkey))
         .route("/api/pair/finish", post(pair_finish))
         .route("/api/pair/login", post(pair_login))
@@ -141,6 +142,40 @@ async fn pair_status(
         "approved": pairing.approved,
         "has_passkey": has_passkey,
     })))
+}
+
+async fn pair_complete(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let pairing_id = pairing_cookie_id(&headers)?;
+    let (device, device_token, session_token) = {
+        let store = app.store.lock().unwrap();
+        let pairing = store
+            .get_pairing(pairing_id)?
+            .ok_or_else(|| ApiError::unauthorized("pairing expired"))?;
+        if !pairing.approved {
+            return Err(ApiError::forbidden("pairing not approved yet"));
+        }
+        let name = pairing.approved_name.unwrap_or(pairing.hint);
+        let (device, device_token) = store.create_device(&name, pairing.approved_acts)?;
+        let session_token = store.open_session(device.id, app.settings.session_secs)?;
+        store.consume_pairing(pairing.id)?;
+        (device, device_token, session_token)
+    };
+
+    let body = json!({
+        "device": { "id": device.id, "name": device.name, "acts": device.acts },
+        "device_token": device_token,
+        "session_token": session_token,
+        "session_secs": app.settings.session_secs,
+    });
+    Ok(auth_cookies_response_with_body(
+        &app,
+        &device_token,
+        &session_token,
+        body,
+    ))
 }
 
 async fn pair_passkey(
@@ -453,10 +488,23 @@ async fn proxy_api(State(app): State<Arc<App>>, req: Request<Body>) -> Result<Re
 }
 
 fn current_session(app: &App, headers: &HeaderMap) -> Result<Option<Device>, ApiError> {
-    let Some(token) = cookie(headers, SESSION_COOKIE) else {
+    let Some(token) = cookie(headers, SESSION_COOKIE).or_else(|| bearer_token(headers)) else {
         return Ok(None);
     };
-    Ok(app.store.lock().unwrap().session_device(token)?)
+    Ok(app
+        .store
+        .lock()
+        .unwrap()
+        .session_device(token, app.settings.session_secs)?)
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|raw| raw.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
 }
 
 fn require_session(app: &App, headers: &HeaderMap) -> Result<Device, ApiError> {
@@ -499,8 +547,17 @@ fn cookie_header(name: &str, value: &str, max_age: u64, secure: bool) -> HeaderV
 }
 
 fn auth_cookies_response(app: &App, device_token: &str, session_token: &str) -> Response {
+    auth_cookies_response_with_body(app, device_token, session_token, json!({}))
+}
+
+fn auth_cookies_response_with_body(
+    app: &App,
+    device_token: &str,
+    session_token: &str,
+    body: Value,
+) -> Response {
     let secure = app.secure_cookies();
-    let mut resp = Json(json!({})).into_response();
+    let mut resp = Json(body).into_response();
     let headers = resp.headers_mut();
     headers.append(
         header::SET_COOKIE,
