@@ -3,7 +3,7 @@ pub mod keys;
 use std::fmt;
 use std::str::FromStr;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -171,15 +171,10 @@ impl FromStr for Recurrence {
             return Ok(Self::Daily);
         }
         if let Some(rest) = lower.strip_prefix("weekly:") {
-            let weekday = match rest {
-                "mon" | "monday" | "1" => 1,
-                "tue" | "tuesday" | "2" => 2,
-                "wed" | "wednesday" | "3" => 3,
-                "thu" | "thursday" | "4" => 4,
-                "fri" | "friday" | "5" => 5,
-                "sat" | "saturday" | "6" => 6,
-                "sun" | "sunday" | "7" => 7,
-                _ => bail!("invalid weekly recurrence weekday: {rest}"),
+            let Some(weekday) = parse_weekday(rest)
+                .or_else(|| rest.parse().ok().filter(|day| (1..=7).contains(day)))
+            else {
+                bail!("invalid weekly recurrence weekday: {rest}");
             };
             return Ok(Self::Weekly { weekday });
         }
@@ -232,12 +227,50 @@ pub fn normalize_project_path(raw: &str) -> Result<String> {
     Ok(parts.join("/"))
 }
 
+fn parse_weekday(name: &str) -> Option<i8> {
+    match name {
+        "mon" | "monday" => Some(1),
+        "tue" | "tuesday" => Some(2),
+        "wed" | "wednesday" => Some(3),
+        "thu" | "thursday" => Some(4),
+        "fri" | "friday" => Some(5),
+        "sat" | "saturday" => Some(6),
+        "sun" | "sunday" => Some(7),
+        _ => None,
+    }
+}
+
 pub fn parse_date(raw: &str) -> Result<Date> {
     let s = raw.trim();
     if let Ok(date) = s.parse::<Date>() {
         return Ok(date);
     }
     bail!("invalid date {raw:?}, expected YYYY-MM-DD")
+}
+
+pub fn resolve_date(raw: &str, today: Date) -> Result<Date> {
+    let lower = raw.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "today" => return Ok(today),
+        "tomorrow" => return Ok(today.tomorrow()?),
+        _ => {}
+    }
+    if let Some(weekday) = parse_weekday(&lower) {
+        return Recurrence::Weekly { weekday }.next_after(today);
+    }
+    if let Some(offset) = lower.strip_prefix('+') {
+        let span = if let Some(days) = offset.strip_suffix('d') {
+            jiff::Span::new().days(i64::from(days.parse::<u16>()?))
+        } else if let Some(weeks) = offset.strip_suffix('w') {
+            jiff::Span::new().weeks(i64::from(weeks.parse::<u16>()?))
+        } else {
+            bail!("invalid date offset {raw:?}, expected +Nd or +Nw");
+        };
+        return Ok(today.checked_add(span)?);
+    }
+    parse_date(raw).map_err(|_| {
+        anyhow!("invalid date {raw:?}, expected YYYY-MM-DD, today, tomorrow, a weekday, +Nd or +Nw")
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -442,6 +475,26 @@ mod tests {
             assert_eq!(rec.to_string(), spec);
             let next = rec.next_after(from.parse().unwrap()).unwrap();
             assert_eq!(next.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn resolve_relative_dates() {
+        let thursday: Date = "2026-12-17".parse().unwrap();
+        let cases = [
+            ("today", "2026-12-17"),
+            ("Tomorrow", "2026-12-18"),
+            ("fri", "2026-12-18"),
+            ("thursday", "2026-12-24"),
+            ("+3d", "2026-12-20"),
+            ("+2w", "2026-12-31"),
+            ("2027-01-12", "2027-01-12"),
+        ];
+        for (raw, expected) in cases {
+            assert_eq!(resolve_date(raw, thursday).unwrap().to_string(), expected);
+        }
+        for raw in ["someday", "+3", "+xd", "+-1d", "12/18"] {
+            assert!(resolve_date(raw, thursday).is_err(), "{raw} should fail");
         }
     }
 

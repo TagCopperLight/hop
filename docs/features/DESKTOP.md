@@ -12,10 +12,8 @@ Ambient presence and zero-friction capture on the workstation. Part of [HOP](../
 
 ### Top bar indicator
 
-A minimal status bar module shows the hop icon and a single number. Clicking it opens the web app (or a compact quick view).
-
-*Open question*: what exact subset the count represents (for example, due today + overdue vs. also including Inbox) is left to decide during implementation.
+A minimal status bar module shows the hop icon and a single number: the open tasks due today or earlier. It turns to the warning colour when one of them is overdue, hides itself at zero, and updates as soon as a task changes. Clicking it opens the web app.
 
 ### Global quick capture
 
-A desktop-wide keybind opens a lightweight single-line launcher/popup (e.g., via the compositor's launcher or a small native popup). Typing a title—with optional project or date shorthand—and pressing Enter creates the task in hop and dismisses the popup in under a second.
+A desktop-wide keybind opens a lightweight single-line popup that looks like the desktop's launcher. Typing a title and pressing Enter creates the task in hop and dismisses the popup in under a second. A plain title goes to the Inbox; `#path` sets the project and `!date` sets the due date, with the same date forms as the CLI. A line under the title shows where the task will go before Enter is pressed. If the server refuses the task, the popup stays open with the text and shows the error.

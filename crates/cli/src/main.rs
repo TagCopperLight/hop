@@ -1,14 +1,15 @@
 mod client;
 mod config;
 
+use std::io::Write;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use hop_api::keys::generate_key;
 use hop_api::{
     CreateTask, MirroredItem, Project, Recurrence, Task, TaskStatus, UpdateProject, UpdateTask,
-    ViewKind,
+    ViewKind, resolve_date,
 };
 use uuid::Uuid;
 
@@ -45,27 +46,15 @@ enum Command {
         #[arg(long = "after")]
         depends_on: Vec<Uuid>,
     },
-    Ready {
-        #[arg(short, long)]
-        project: Option<String>,
+    Ready(ViewArgs),
+    Inbox {
+        #[arg(long)]
+        watch: bool,
     },
-    Inbox,
-    Due {
-        #[arg(short, long)]
-        project: Option<String>,
-    },
-    Waiting {
-        #[arg(short, long)]
-        project: Option<String>,
-    },
-    Blocked {
-        #[arg(short, long)]
-        project: Option<String>,
-    },
-    Icebox {
-        #[arg(short, long)]
-        project: Option<String>,
-    },
+    Due(ViewArgs),
+    Waiting(ViewArgs),
+    Blocked(ViewArgs),
+    Icebox(ViewArgs),
     Show {
         id: Uuid,
     },
@@ -126,6 +115,14 @@ enum Command {
     },
 }
 
+#[derive(Args)]
+struct ViewArgs {
+    #[arg(short, long)]
+    project: Option<String>,
+    #[arg(long)]
+    watch: bool,
+}
+
 #[derive(Subcommand)]
 enum DepCommand {
     Add { id: Uuid, blocker_id: Uuid },
@@ -171,37 +168,25 @@ fn main() -> Result<()> {
                 body,
                 status: icebox.then_some(TaskStatus::Icebox),
                 project,
-                due,
-                wait_until: wait,
+                due: resolve_local_date(due)?,
+                wait_until: resolve_local_date(wait)?,
                 recurrence: every,
                 depends_on,
             })?;
             print_task(&task, cli.json)?;
         }
-        Command::Ready { project } => {
-            let tasks = client.list_tasks(ViewKind::Ready, project.as_deref())?;
-            print_tasks(&tasks, cli.json)?;
+        Command::Ready(args) => show_view(&client, ViewKind::Ready, &args, cli.json)?,
+        Command::Inbox { watch } => {
+            let args = ViewArgs {
+                project: None,
+                watch,
+            };
+            show_view(&client, ViewKind::Inbox, &args, cli.json)?;
         }
-        Command::Inbox => {
-            let tasks = client.list_tasks(ViewKind::Inbox, None)?;
-            print_tasks(&tasks, cli.json)?;
-        }
-        Command::Due { project } => {
-            let tasks = client.list_tasks(ViewKind::Due, project.as_deref())?;
-            print_tasks(&tasks, cli.json)?;
-        }
-        Command::Waiting { project } => {
-            let tasks = client.list_tasks(ViewKind::Waiting, project.as_deref())?;
-            print_tasks(&tasks, cli.json)?;
-        }
-        Command::Blocked { project } => {
-            let tasks = client.list_tasks(ViewKind::Blocked, project.as_deref())?;
-            print_tasks(&tasks, cli.json)?;
-        }
-        Command::Icebox { project } => {
-            let tasks = client.list_tasks(ViewKind::Icebox, project.as_deref())?;
-            print_tasks(&tasks, cli.json)?;
-        }
+        Command::Due(args) => show_view(&client, ViewKind::Due, &args, cli.json)?,
+        Command::Waiting(args) => show_view(&client, ViewKind::Waiting, &args, cli.json)?,
+        Command::Blocked(args) => show_view(&client, ViewKind::Blocked, &args, cli.json)?,
+        Command::Icebox(args) => show_view(&client, ViewKind::Icebox, &args, cli.json)?,
         Command::Show { id } => {
             let task = client.get_task(id)?;
             print_task(&task, cli.json)?;
@@ -254,11 +239,15 @@ fn main() -> Result<()> {
                 } else {
                     project.map(Some)
                 },
-                due: if clear_due { Some(None) } else { due.map(Some) },
+                due: if clear_due {
+                    Some(None)
+                } else {
+                    resolve_local_date(due)?.map(Some)
+                },
                 wait_until: if clear_wait {
                     Some(None)
                 } else {
-                    wait.map(Some)
+                    resolve_local_date(wait)?.map(Some)
                 },
                 recurrence: if clear_every {
                     Some(None)
@@ -334,6 +323,31 @@ fn main() -> Result<()> {
         Command::Keygen { .. } => unreachable!(),
     }
     Ok(())
+}
+
+fn resolve_local_date(raw: Option<String>) -> Result<Option<String>> {
+    let today = jiff::ZonedDateTime::now().date();
+    raw.map(|raw| Ok(resolve_date(&raw, today)?.to_string()))
+        .transpose()
+}
+
+fn show_view(client: &Client, view: ViewKind, args: &ViewArgs, json: bool) -> Result<()> {
+    let project = args.project.as_deref();
+    if !args.watch {
+        return print_tasks(&client.list_tasks(view, project)?, json);
+    }
+    let events = client.events()?;
+    loop {
+        let tasks = client.list_tasks(view, project)?;
+        if json {
+            println!("{}", serde_json::to_string(&tasks)?);
+        } else {
+            print!("\x1b[2J\x1b[H");
+            print_tasks(&tasks, false)?;
+        }
+        std::io::stdout().flush()?;
+        events.next_change()?;
+    }
 }
 
 fn find_project(client: &Client, path: &str, include_archived: bool) -> Result<Project> {

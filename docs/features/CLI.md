@@ -15,6 +15,8 @@ Command-line client for terminal use and AI agents. Part of [HOP](../HOP.md).
 - Quick capture into Inbox or a project: `hop add "fix caddy wildcard" [-p homelab/network] [--due ...] [--wait ...]`.
 - Inspect views: `hop ready`, `hop inbox`, `hop due`, `hop project <path>`, `hop blocked`, `hop icebox`.
 - Manage state: `hop done <id>`, `hop edit <id>`, `hop dep <id> <blocker-id>`.
+- Dates (`--due`, `--wait`) take `YYYY-MM-DD` or a day relative to the local date: `today`, `tomorrow`, a weekday such as `fri` (its next occurrence), `+3d` or `+2w`.
+- Follow a view live: `--watch` on any view prints it again after every change on the server. With `--json` each version is one line, so other programs (like the desktop bar) can read it as a stream. It exits with an error when it loses the server.
 
 ### Agent use
 
