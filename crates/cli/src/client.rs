@@ -1,3 +1,8 @@
+use std::io::BufRead;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
 use anyhow::{Context, Result, bail};
 use hop_api::keys::{
     HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, PrivateKey, read_key, sign_request,
@@ -11,6 +16,8 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::config::CliConfig;
+
+const EVENT_SILENCE_LIMIT: Duration = Duration::from_secs(45);
 
 pub struct Client {
     base_url: String,
@@ -114,6 +121,26 @@ impl Client {
         self.request_json("GET", &path, None::<&()>)
     }
 
+    pub fn events(&self) -> Result<Events> {
+        let mut resp = self.send("GET", "/v1/events", None::<&()>)?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.body_mut().read_to_string()?;
+            bail!("server returned {status}: {text}");
+        }
+        let reader = std::io::BufReader::new(resp.into_body().into_reader());
+        let (lines, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for line in reader.lines() {
+                let Ok(line) = line else { break };
+                if lines.send(line.starts_with("event:")).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Events { rx })
+    }
+
     fn send<B: Serialize>(
         &self,
         method: &str,
@@ -208,4 +235,27 @@ fn percent_encode(input: &str) -> String {
         }
     }
     out
+}
+
+pub struct Events {
+    rx: mpsc::Receiver<bool>,
+}
+
+impl Events {
+    pub fn next_change(&self) -> Result<()> {
+        loop {
+            match self.rx.recv_timeout(EVENT_SILENCE_LIMIT) {
+                Ok(true) => break,
+                Ok(false) => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    bail!("lost the server: no keep-alive for {EVENT_SILENCE_LIMIT:?}")
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("the server closed the event stream")
+                }
+            }
+        }
+        while self.rx.try_recv().is_ok() {}
+        Ok(())
+    }
 }
