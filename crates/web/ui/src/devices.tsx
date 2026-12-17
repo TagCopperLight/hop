@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { del, post } from "./api";
 import { ago } from "./dates";
 import type { Device } from "./types";
-import { Button, Confirm, EyeIcon, PenIcon, Seg, Sheet, toastOk } from "./ui";
+import { AutoFocusInput, Button, Confirm, EyeIcon, PenIcon, Seg, Sheet, toastOk } from "./ui";
 
 interface DevicesPageProps {
   devices: Device[];
@@ -89,12 +89,11 @@ export function DevicesPage({ devices, currentDeviceId, canAct, onChanged }: Dev
           </p>
           <div class="field">
             <label class="field-label">Approval code</label>
-            <input
+            <AutoFocusInput
               type="text"
               class="field-input code-input"
               placeholder="XXXX YYYY"
               value={code}
-              autoFocus
               onInput={(e) => setCode(e.currentTarget.value)}
             />
           </div>

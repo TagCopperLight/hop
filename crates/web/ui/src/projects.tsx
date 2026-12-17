@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Project } from "./types";
-import { CheckIcon, KeyText } from "./ui";
+import { AutoFocusInput, CheckIcon, KeyText } from "./ui";
 
 interface PickerEntry {
   path: string;
@@ -43,12 +43,11 @@ export function ProjectPickerMenu({
 
   return (
     <div class="proj-picker">
-      <input
+      <AutoFocusInput
         class="proj-picker-search"
         type="text"
         placeholder="Search or create…"
         value={query}
-        autoFocus
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {

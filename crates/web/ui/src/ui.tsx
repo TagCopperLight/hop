@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
+import type { ButtonHTMLAttributes, ComponentChildren, InputHTMLAttributes } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 export interface ToastItem {
@@ -364,6 +364,14 @@ function isScrolled(target: EventTarget | null, root: HTMLElement) {
     node = node.parentElement;
   }
   return root.scrollTop > 0;
+}
+
+export function AutoFocusInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return <input {...props} ref={ref} />;
 }
 
 export function Sheet({
