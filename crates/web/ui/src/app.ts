@@ -22,6 +22,7 @@ function applyInsets(app: HopApp) {
 export function fitApp() {
   const app = window.hopApp;
   if (!app) return;
+  for (const side of ["left", "right"]) document.documentElement.style.setProperty(`--safe-${side}`, "0px");
   applyInsets(app);
   window.addEventListener("hop-insets", () => applyInsets(app));
 }

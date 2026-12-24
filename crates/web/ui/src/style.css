@@ -2572,6 +2572,10 @@ a.tag:hover {
     padding: 18px 16px 32px;
   }
 
+  .main-inner {
+    max-width: none;
+  }
+
   .main.dimmed {
     opacity: 1;
     filter: none;
