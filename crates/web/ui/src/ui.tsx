@@ -12,6 +12,7 @@ export interface ToastItem {
 type ToastListener = (items: ToastItem[]) => void;
 let toastItems: ToastItem[] = [];
 let nextToastId = 0;
+const MAX_TOASTS = 3;
 const toastListeners = new Set<ToastListener>();
 
 function emitToasts() {
@@ -26,7 +27,7 @@ export function dismissToast(id: number) {
 export function toastOk(text: string, action?: { label: string; run: () => Promise<unknown> | unknown }) {
   const id = ++nextToastId;
   toastItems = [
-    ...toastItems,
+    ...toastItems.slice(1 - MAX_TOASTS),
     {
       id,
       text,
@@ -42,7 +43,7 @@ export function toastOk(text: string, action?: { label: string; run: () => Promi
 export function toastErr(error: unknown) {
   const id = ++nextToastId;
   const text = error instanceof Error ? error.message : String(error);
-  toastItems = [...toastItems, { id, text, good: false }];
+  toastItems = [...toastItems.slice(1 - MAX_TOASTS), { id, text, good: false }];
   emitToasts();
 }
 
@@ -141,9 +142,9 @@ export const GitHubIssueIcon = () => (
   </svg>
 );
 
-export const MenuIcon = () => (
-  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-    <path d="M3.5 6h13M3.5 10h13M3.5 14h13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+export const PlusIcon = () => (
+  <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+    <path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
   </svg>
 );
 
@@ -378,13 +379,11 @@ export function Sheet({
   label,
   close,
   bare = false,
-  side = "right",
   children,
 }: {
   label: string;
   close: () => unknown;
   bare?: boolean;
-  side?: "right" | "left";
   children: ComponentChildren;
 }) {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -422,7 +421,6 @@ export function Sheet({
   }, []);
 
   useEffect(() => {
-    if (side === "left") return;
     const el = sheetRef.current;
     const bg = backdropRef.current;
     if (!el || !bg) return;
@@ -488,20 +486,20 @@ export function Sheet({
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
     };
-  }, [side]);
+  }, []);
 
   return (
     <div class="sheet-layer">
       <div class="sheet-backdrop" ref={backdropRef} onClick={close} />
       <div
-        class={`sheet ${side === "left" ? "sheet-left" : ""} ${bare ? "bare" : ""}`}
+        class={`sheet ${bare ? "bare" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
         ref={sheetRef}
       >
-        {side === "right" && <div class="sheet-handle" aria-hidden="true" />}
+        <div class="sheet-handle" aria-hidden="true" />
         {!bare && (
           <button type="button" class="sheet-close" aria-label="Close" onClick={close}>
             <CloseIcon />

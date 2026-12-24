@@ -6,7 +6,6 @@ export interface Task {
   title: string;
   body: string | null;
   status: TaskStatus;
-  project_id: string | null;
   project_path: string | null;
   due: string | null;
   wait_until: string | null;
@@ -33,12 +32,30 @@ export interface Device {
   created_at: string;
 }
 
+export type Me = Pick<Device, "id" | "name" | "acts">;
+
 export interface MeResponse {
-  device: {
-    id: string;
-    name: string;
-    acts: boolean;
-  };
+  device: Me;
+}
+
+export type TaskPatch = Partial<Pick<Task, "title" | "body" | "status" | "due" | "wait_until" | "recurrence">> & {
+  project?: string | null;
+};
+
+export type NewTask = TaskPatch & Pick<Task, "title">;
+
+export type MirrorPatch = Partial<Pick<MirroredItem, "due" | "wait_until" | "icebox">> & {
+  project?: string | null;
+};
+
+export interface CompletedTask {
+  task: Task;
+  next_occurrence: Task | null;
+}
+
+export interface TaskEvent {
+  id: string;
+  task?: Task;
 }
 
 export interface MirroredItem {

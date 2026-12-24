@@ -26,7 +26,7 @@ interface TaskListProps {
   mirrors: MirroredItem[];
   today: string;
   canAct: boolean;
-  onToggleDone: (task: Task) => Promise<void>;
+  onToggleDone: (task: Task) => void;
   onOpenTask: (task: Task) => void;
   onOpenMirror: (mirror: MirroredItem) => void;
 }
@@ -143,7 +143,7 @@ interface RowProps {
   hideProject?: string | null;
   showIceboxBadge?: boolean;
   showWaitDate?: boolean;
-  onToggleDone: (task: Task) => Promise<void>;
+  onToggleDone: (task: Task) => void;
   onOpenTask: (task: Task) => void;
 }
 
@@ -239,6 +239,15 @@ function TaskRow({
   );
 }
 
+function IssueTag({ item }: { item: MirroredItem }) {
+  return (
+    <span class="tag mirror-tag">
+      <span class="key-prefix">{item.repo}</span>
+      <span>#{item.number}</span>
+    </span>
+  );
+}
+
 function MirrorRow({
   item,
   today,
@@ -283,9 +292,7 @@ function MirrorRow({
       <div class="task-body">
         <div class="task-line">
           <span class="task-title">{item.title}</span>
-          <span class="tag mirror-tag">
-            {item.repo}#{item.number}
-          </span>
+          <IssueTag item={item} />
           {showProject && item.project_path && displayProject && (
             <a
               href={routeHref({ kind: "project", path: item.project_path })}
@@ -442,9 +449,7 @@ export function TaskViews({
             </span>
             <div class="home-card-body">
               <div class="home-card-top">
-                <span class="tag mirror-tag">
-                  {m.repo}#{m.number}
-                </span>
+                <IssueTag item={m} />
                 {dueInfo && <span class={`meta-due ${dueInfo.tone}`}>{dueInfo.label}</span>}
               </div>
               <p class="home-card-title">{m.title}</p>
@@ -728,7 +733,7 @@ export function TaskViews({
     }
 
     case "inbox": {
-      const items = tasks.filter((t) => t.status === "open" && t.project_id === null).sort(sortByUrgency);
+      const items = tasks.filter((t) => t.status === "open" && t.project_path === null).sort(sortByUrgency);
       if (items.length === 0) {
         return <EmptyState title="Inbox clear" note="Everything has a home." />;
       }
