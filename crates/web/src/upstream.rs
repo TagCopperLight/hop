@@ -1,9 +1,14 @@
 use anyhow::Result;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::TryStreamExt;
 use hop_api::keys::{HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, PrivateKey, sign_request};
 use jiff::Timestamp;
+
+use crate::cache;
+
+const PING: &[u8] = b"event: ping\ndata: {}\n\n";
 
 #[derive(Clone)]
 pub struct Upstream {
@@ -29,6 +34,7 @@ impl Upstream {
         &self,
         method: Method,
         path_and_query: &str,
+        request: &HeaderMap,
         body: Vec<u8>,
     ) -> Result<Response> {
         let ts = Timestamp::now().as_second();
@@ -48,15 +54,21 @@ impl Upstream {
         }
         let resp = req.send().await?;
         let status = StatusCode::from_u16(resp.status().as_u16())?;
-        let content_type = resp.headers().get(reqwest::header::CONTENT_TYPE).cloned();
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .cloned()
+            .unwrap_or(HeaderValue::from_static("application/octet-stream"));
         let bytes = resp.bytes().await?;
-        let mut out = (status, bytes).into_response();
-        if let Some(ct) = content_type
-            && let Ok(val) = HeaderValue::from_bytes(ct.as_bytes())
-        {
-            out.headers_mut().insert(header::CONTENT_TYPE, val);
+        if method == Method::GET && status == StatusCode::OK {
+            return Ok(cache::respond(
+                request,
+                bytes.to_vec(),
+                content_type,
+                cache::REVALIDATE_PRIVATELY,
+            ));
         }
-        Ok(out)
+        Ok((status, [(header::CONTENT_TYPE, content_type)], bytes).into_response())
     }
 
     pub async fn forward_sse(&self) -> Result<Response> {
@@ -79,7 +91,15 @@ impl Upstream {
             HeaderValue::from_static("text/event-stream"),
         );
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        let stream = resp.bytes_stream();
+        let stream = resp.bytes_stream().map_ok(with_ping);
         Ok((status, headers, Body::from_stream(stream)).into_response())
+    }
+}
+
+fn with_ping(chunk: Bytes) -> Bytes {
+    if chunk.ends_with(b"\n\n") {
+        [&chunk, PING].concat().into()
+    } else {
+        chunk
     }
 }

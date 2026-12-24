@@ -47,6 +47,7 @@ export function ProjectPickerMenu({
         class="proj-picker-search"
         type="text"
         placeholder="Search or create…"
+        autocomplete="off"
         value={query}
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {

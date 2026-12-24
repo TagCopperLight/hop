@@ -27,24 +27,15 @@
             android:padding="28dp">
 
             <ImageView
-                android:layout_width="76dp"
-                android:layout_height="76dp"
+                android:layout_width="75dp"
+                android:layout_height="52dp"
                 android:contentDescription="@string/app_name"
-                android:src="@drawable/ic_launcher_foreground" />
+                android:src="@drawable/wordmark" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="@string/app_name"
-                android:textColor="@color/fg"
-                android:textSize="28sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="20dp"
                 android:text="@string/setup_subtitle"
                 android:textColor="@color/muted"
                 android:textSize="15sp" />
@@ -71,7 +62,7 @@
                     android:textColorHint="@color/muted"
                     android:textSize="16sp" />
 
-                <Button
+                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/connectButton"
                     android:layout_width="match_parent"
                     android:layout_height="50dp"
@@ -79,9 +70,9 @@
                     android:background="@drawable/bg_button"
                     android:text="@string/connect"
                     android:textAllCaps="false"
-                    android:textColor="@color/fg"
+                    android:textColor="@color/bg"
                     android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:fontFamily="sans-serif-medium" />
             </LinearLayout>
 
             <LinearLayout
@@ -135,7 +126,7 @@
                         android:textSize="14sp" />
                 </LinearLayout>
 
-                <Button
+                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/cancelPairButton"
                     android:layout_width="match_parent"
                     android:layout_height="46dp"
@@ -187,7 +178,7 @@
             android:textColor="@color/muted"
             android:textSize="14sp" />
 
-        <Button
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/retryButton"
             android:layout_width="200dp"
             android:layout_height="46dp"
@@ -195,11 +186,11 @@
             android:background="@drawable/bg_button"
             android:text="@string/retry"
             android:textAllCaps="false"
-            android:textColor="@color/fg"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textColor="@color/bg"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="15sp" />
 
-        <Button
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/changeServerButton"
             android:layout_width="200dp"
             android:layout_height="46dp"

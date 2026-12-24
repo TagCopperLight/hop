@@ -12,6 +12,7 @@ export interface ToastItem {
 type ToastListener = (items: ToastItem[]) => void;
 let toastItems: ToastItem[] = [];
 let nextToastId = 0;
+const MAX_TOASTS = 3;
 const toastListeners = new Set<ToastListener>();
 
 function emitToasts() {
@@ -26,7 +27,7 @@ export function dismissToast(id: number) {
 export function toastOk(text: string, action?: { label: string; run: () => Promise<unknown> | unknown }) {
   const id = ++nextToastId;
   toastItems = [
-    ...toastItems,
+    ...toastItems.slice(1 - MAX_TOASTS),
     {
       id,
       text,
@@ -42,7 +43,7 @@ export function toastOk(text: string, action?: { label: string; run: () => Promi
 export function toastErr(error: unknown) {
   const id = ++nextToastId;
   const text = error instanceof Error ? error.message : String(error);
-  toastItems = [...toastItems, { id, text, good: false }];
+  toastItems = [...toastItems.slice(1 - MAX_TOASTS), { id, text, good: false }];
   emitToasts();
 }
 
@@ -141,11 +142,17 @@ export const GitHubIssueIcon = () => (
   </svg>
 );
 
-export const MenuIcon = () => (
-  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-    <path d="M3.5 6h13M3.5 10h13M3.5 14h13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+const TabIcon = ({ path }: { path: string }) => (
+  <svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true">
+    <path d={path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 );
+
+export const HomeIcon = () => <TabIcon path="M3.5 9L10 3.5 16.5 9v7.5H12V12H8v4.5H3.5z" />;
+export const ReadyIcon = () => <TabIcon path="M10 3a7 7 0 110 14 7 7 0 010-14M7 10.2l2.1 2.1 4-4.4" />;
+export const IceboxIcon = () => <TabIcon path="M10 3v14M3.9 6.5l12.2 7M16.1 6.5l-12.2 7" />;
+export const MoreIcon = () => <TabIcon path="M3.5 6h13M3.5 10h13M3.5 14h13" />;
+export const PlusIcon = () => <TabIcon path="M10 4v12M4 10h12" />;
 
 export const RepeatIcon = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -378,13 +385,11 @@ export function Sheet({
   label,
   close,
   bare = false,
-  side = "right",
   children,
 }: {
   label: string;
   close: () => unknown;
   bare?: boolean;
-  side?: "right" | "left";
   children: ComponentChildren;
 }) {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -422,11 +427,10 @@ export function Sheet({
   }, []);
 
   useEffect(() => {
-    if (side === "left") return;
     const el = sheetRef.current;
     const bg = backdropRef.current;
     if (!el || !bg) return;
-    const narrow = window.matchMedia("(max-width: 760px)");
+    const narrow = window.matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");
     let startY = 0;
     let startTime = 0;
     let canDrag = false;
@@ -488,20 +492,20 @@ export function Sheet({
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
     };
-  }, [side]);
+  }, []);
 
   return (
     <div class="sheet-layer">
       <div class="sheet-backdrop" ref={backdropRef} onClick={close} />
       <div
-        class={`sheet ${side === "left" ? "sheet-left" : ""} ${bare ? "bare" : ""}`}
+        class={`sheet ${bare ? "bare" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
         ref={sheetRef}
       >
-        {side === "right" && <div class="sheet-handle" aria-hidden="true" />}
+        <div class="sheet-handle" aria-hidden="true" />
         {!bare && (
           <button type="button" class="sheet-close" aria-label="Close" onClick={close}>
             <CloseIcon />

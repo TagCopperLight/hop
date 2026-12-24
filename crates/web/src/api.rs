@@ -456,7 +456,7 @@ async fn proxy_events(
     app.upstream
         .forward_sse()
         .await
-        .map_err(|e| ApiError::internal(e.to_string()))
+        .map_err(ApiError::unreachable)
 }
 
 async fn proxy_api(State(app): State<Arc<App>>, req: Request<Body>) -> Result<Response, ApiError> {
@@ -478,13 +478,14 @@ async fn proxy_api(State(app): State<Arc<App>>, req: Request<Body>) -> Result<Re
         .strip_prefix("/api")
         .map(|rest| format!("/v1{rest}"))
         .ok_or_else(|| ApiError::bad_request("invalid api path"))?;
-    let bytes = to_bytes(req.into_body(), MAX_BODY_BYTES)
+    let (parts, body) = req.into_parts();
+    let bytes = to_bytes(body, MAX_BODY_BYTES)
         .await
         .map_err(|_| ApiError::bad_request("body too large"))?;
     app.upstream
-        .forward(method, &upstream_path, bytes.to_vec())
+        .forward(method, &upstream_path, &parts.headers, bytes.to_vec())
         .await
-        .map_err(|e| ApiError::internal(e.to_string()))
+        .map_err(ApiError::unreachable)
 }
 
 fn current_session(app: &App, headers: &HeaderMap) -> Result<Option<Device>, ApiError> {
@@ -610,6 +611,13 @@ impl ApiError {
         Self {
             status: StatusCode::NOT_FOUND,
             message: msg.into(),
+        }
+    }
+
+    fn unreachable(err: anyhow::Error) -> Self {
+        Self {
+            status: StatusCode::BAD_GATEWAY,
+            message: err.to_string(),
         }
     }
 

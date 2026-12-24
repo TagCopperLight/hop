@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
 
 use hop_api::keys::generate_key;
 use hop_api::{CreateTask, Task};
@@ -51,6 +52,24 @@ async fn pairing_proxy_and_static_assets() {
     assert!(index.headers().get("content-security-policy").is_some());
     let html = index.body_mut().read_to_string().unwrap();
     assert!(html.contains("<title>hop</title>"));
+
+    let script = html
+        .split('"')
+        .find(|part| part.starts_with("/assets/") && part.ends_with(".js"))
+        .unwrap();
+    let asset = agent
+        .get(&format!("{base}{script}"))
+        .header("accept-encoding", "br")
+        .call()
+        .unwrap();
+    let header = |name| asset.headers().get(name).unwrap().to_str().unwrap();
+    assert!(header("cache-control").contains("immutable"));
+    assert_eq!(header("content-encoding"), "br");
+    let missing = agent
+        .get(&format!("{base}/assets/from-an-older-release.js"))
+        .call()
+        .unwrap();
+    assert_eq!(missing.status().as_u16(), 404);
 
     let mut me = agent.get(&format!("{base}/api/me")).call().unwrap();
     assert_eq!(me.status().as_u16(), 401);
@@ -114,6 +133,12 @@ async fn pairing_proxy_and_static_assets() {
         )
     };
 
+    let events = agent
+        .get(&format!("{base}/api/events"))
+        .header("cookie", &ro_cookie)
+        .call()
+        .unwrap();
+
     let mut created = agent
         .post(&format!("{base}/api/tasks"))
         .header("cookie", &rw_cookie)
@@ -131,6 +156,14 @@ async fn pairing_proxy_and_static_assets() {
     let task: Task = serde_json::from_str(&created.body_mut().read_to_string().unwrap()).unwrap();
     assert_eq!(task.title, "Created via hop-web");
 
+    let names: Vec<String> = BufReader::new(events.into_body().into_reader())
+        .lines()
+        .map(|line| line.unwrap())
+        .filter(|line| line.starts_with("event:"))
+        .take(2)
+        .collect();
+    assert_eq!(names, ["event: task.created", "event: ping"]);
+
     let mut listed = agent
         .get(&format!("{base}/api/tasks?view=ready"))
         .header("cookie", &ro_cookie)
@@ -141,6 +174,15 @@ async fn pairing_proxy_and_static_assets() {
         serde_json::from_str(&listed.body_mut().read_to_string().unwrap()).unwrap();
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].id, task.id);
+
+    let etag = listed.headers().get("etag").unwrap().to_str().unwrap();
+    let unchanged = agent
+        .get(&format!("{base}/api/tasks?view=ready"))
+        .header("cookie", &ro_cookie)
+        .header("if-none-match", etag)
+        .call()
+        .unwrap();
+    assert_eq!(unchanged.status().as_u16(), 304);
 
     let forbidden = agent
         .post(&format!("{base}/api/tasks"))

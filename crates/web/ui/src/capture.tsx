@@ -1,22 +1,32 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { post } from "./api";
 import { CalendarPanel } from "./calendar";
 import { formatDue, formatWaitDate } from "./dates";
 import { ProjectPickerMenu } from "./projects";
-import type { Route } from "./router";
+import { closeOverlay, type Route } from "./router";
+import { change, newId } from "./store";
 import type { Project } from "./types";
-import { KeyText, SnowIcon, toastErr, toastOk } from "./ui";
+import { KeyText, SnowIcon, Sheet, toastOk } from "./ui";
 
 interface CaptureBarProps {
   inputRef: RefObject<HTMLInputElement | null>;
   route: Route;
   projects: Project[];
   today: string;
-  onCreated: () => Promise<void>;
+  inSheet?: boolean;
 }
 
-export function CaptureBar({ inputRef, route, projects, today, onCreated }: CaptureBarProps) {
+export function CaptureSheet(props: Omit<CaptureBarProps, "inputRef" | "inSheet">) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => inputRef.current?.focus(), []);
+  return (
+    <Sheet label="Add a task" close={closeOverlay} bare>
+      <CaptureBar {...props} inputRef={inputRef} inSheet />
+    </Sheet>
+  );
+}
+
+export function CaptureBar({ inputRef, route, projects, today, inSheet = false }: CaptureBarProps) {
   const defaultProject = route.kind === "project" ? route.path : "";
   const defaultIcebox = route.kind === "view" && route.view === "icebox";
   const [title, setTitle] = useState("");
@@ -26,14 +36,13 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
   const [iceboxChoice, setIceboxChoice] = useState<{ base: boolean; value: boolean } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [openMenu, setOpenMenu] = useState<"project" | "due" | "wait" | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const wrapRef = useRef<HTMLFormElement>(null);
 
   const project = projectChoice && projectChoice.base === defaultProject ? projectChoice.value : defaultProject;
   const icebox = iceboxChoice && iceboxChoice.base === defaultIcebox ? iceboxChoice.value : defaultIcebox;
 
   const hasMeta = Boolean((project && project !== defaultProject) || due || waitUntil || icebox !== defaultIcebox);
-  const showMeta = expanded || hasMeta || title.length > 0;
+  const showMeta = inSheet || expanded || hasMeta || title.length > 0;
 
   useEffect(() => {
     if (!expanded && !openMenu) return;
@@ -64,53 +73,56 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
   }, [expanded, openMenu, title, hasMeta, inputRef]);
 
 
+  function closePicker() {
+    setOpenMenu(null);
+    inputRef.current?.focus();
+  }
 
-  async function submit(event: Event) {
+  function submit(event: Event) {
     event.preventDefault();
     const trimmed = title.trim();
-    if (!trimmed || submitting) return;
-    setSubmitting(true);
-    try {
-      const targetProject = project.trim() || null;
-      await post("/api/tasks", {
+    if (!trimmed) return;
+    const targetProject = project.trim() || null;
+    change({
+      kind: "create-task",
+      id: newId(),
+      task: {
         title: trimmed,
         project: targetProject,
         due: due || null,
         wait_until: waitUntil || null,
         status: icebox ? "icebox" : "open",
-      });
-      setTitle("");
-      setProjectChoice(null);
-      setDue("");
-      setWaitUntil("");
-      setIceboxChoice(null);
-      setOpenMenu(null);
-      setExpanded(false);
-      inputRef.current?.blur();
-      await onCreated();
+      },
+    });
+    setTitle("");
+    setProjectChoice(null);
+    setDue("");
+    setWaitUntil("");
+    setIceboxChoice(null);
+    setOpenMenu(null);
+    setExpanded(false);
+    inputRef.current?.blur();
+    if (inSheet) closeOverlay();
 
-      const deferred = Boolean(waitUntil && waitUntil > today);
-      if (icebox) {
-        if (!(route.kind === "view" && route.view === "icebox")) {
-          toastOk("Added to Icebox");
-        }
-      } else if (deferred && !(route.kind === "view" && route.view === "waiting")) {
-        toastOk(`Added to Waiting (${formatWaitDate(waitUntil, today)})`);
-      } else if (!targetProject && route.kind === "project") {
-        toastOk("Added to No project");
-      } else if (
-        targetProject &&
-        route.kind === "view" &&
-        (route.view === "blocked" || route.view === "waiting" || (route.view === "due" && !due))
-      ) {
-        toastOk(`Added to ${targetProject}`);
-      } else if (targetProject && (route.kind === "no-project" || (route.kind === "project" && targetProject !== route.path))) {
-        toastOk(`Added to ${targetProject}`);
+    const deferred = Boolean(waitUntil && waitUntil > today);
+    if (icebox) {
+      if (!(route.kind === "view" && route.view === "icebox")) {
+        toastOk("Added to Icebox");
       }
-    } catch (err) {
-      toastErr(err);
-    } finally {
-      setSubmitting(false);
+    } else if (deferred && !(route.kind === "view" && route.view === "waiting")) {
+      toastOk(`Added to Waiting (${formatWaitDate(waitUntil, today)})`);
+    } else if (!targetProject && route.kind === "project") {
+      toastOk("Added to No project");
+    } else if (
+      targetProject &&
+      route.kind === "view" &&
+      (route.view === "blocked" || route.view === "waiting" || (route.view === "due" && !due))
+    ) {
+      toastOk(`Added to ${targetProject}`);
+    } else if (targetProject && (route.kind === "no-project" || (route.kind === "project" && targetProject !== route.path))) {
+      toastOk(`Added to ${targetProject}`);
+    } else if (inSheet) {
+      toastOk(targetProject ? `Added to ${targetProject}` : "Task added");
     }
   }
 
@@ -122,12 +134,14 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
         : "Add a task…";
 
   return (
-    <form class={`capture ${showMeta ? "open" : ""}`} ref={wrapRef} onSubmit={submit}>
+    <form class={`capture ${showMeta ? "open" : ""} ${inSheet ? "in-sheet" : ""}`} ref={wrapRef} onSubmit={submit}>
       <div class="capture-main">
         <input
           ref={inputRef}
           class="capture-input"
           type="text"
+          enterkeyhint="done"
+          autocomplete="off"
           placeholder={placeholder}
           value={title}
           onFocus={() => setExpanded(true)}
@@ -142,8 +156,7 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
           <button
             type="submit"
             class="button primary capture-submit"
-            disabled={!title.trim() || submitting}
-            aria-busy={submitting}
+            disabled={!title.trim()}
           >
             Add
           </button>
@@ -173,7 +186,7 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
                   value={project}
                   onSelect={(path) => {
                     setProjectChoice({ base: defaultProject, value: path });
-                    setOpenMenu(null);
+                    closePicker();
                   }}
                 />
               </div>
@@ -197,7 +210,7 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
                   mode="due"
                   onSelect={(iso) => {
                     setDue(iso);
-                    setOpenMenu(null);
+                    closePicker();
                   }}
                 />
               </div>
@@ -221,7 +234,7 @@ export function CaptureBar({ inputRef, route, projects, today, onCreated }: Capt
                   mode="wait"
                   onSelect={(iso) => {
                     setWaitUntil(iso);
-                    setOpenMenu(null);
+                    closePicker();
                   }}
                 />
               </div>

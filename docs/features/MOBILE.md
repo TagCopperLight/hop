@@ -13,11 +13,11 @@ The Android app that hosts the web app without browser chrome and provides nativ
 
 ### Shell and WebView
 
-The app is a thin native Kotlin shell hosting a full-screen WebView pointed at the user's `hop-web` address. It handles Android back-gesture navigation, opens external links in the system browser, and supports deep-linking to a task or capture view.
+The app is a thin native Kotlin shell hosting a full-screen WebView pointed at the user's `hop-web` address. It opens straight on the last known tasks, even offline ([WEB](WEB.md)). It draws behind the system bars, handles Android back-gesture navigation, opens external links in the system browser, and supports deep-linking to a task or capture view.
 
 ### Enrollment and authentication
 
-On first launch, the app asks for the `hop-web` address and requests a short enrollment code. Approving that code from an existing acting device (confirmed with a passkey) or from the web app's container CLI issues a session token directly to the app. The app injects that session into the WebView and reuses it for native components such as home-screen widgets. Removing the device from Settings revokes its session at once.
+On first launch, the app asks for the `hop-web` address and requests a short enrollment code. Approving that code from an existing acting device (confirmed with a passkey) or from the web app's container CLI issues a session token directly to the app. The app injects that session into the WebView and reuses it for native components such as home-screen widgets. Removing the device from Settings revokes its session at once, and the app returns to enrollment.
 
 ### Home-screen widget (planned)
 

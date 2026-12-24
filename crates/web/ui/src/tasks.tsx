@@ -26,7 +26,7 @@ interface TaskListProps {
   mirrors: MirroredItem[];
   today: string;
   canAct: boolean;
-  onToggleDone: (task: Task) => Promise<void>;
+  onToggleDone: (task: Task) => void;
   onOpenTask: (task: Task) => void;
   onOpenMirror: (mirror: MirroredItem) => void;
 }
@@ -143,7 +143,7 @@ interface RowProps {
   hideProject?: string | null;
   showIceboxBadge?: boolean;
   showWaitDate?: boolean;
-  onToggleDone: (task: Task) => Promise<void>;
+  onToggleDone: (task: Task) => void;
   onOpenTask: (task: Task) => void;
 }
 
@@ -239,6 +239,15 @@ function TaskRow({
   );
 }
 
+function IssueTag({ item }: { item: MirroredItem }) {
+  return (
+    <span class="tag mirror-tag">
+      <span class="key-prefix">{item.repo}</span>
+      <span>#{item.number}</span>
+    </span>
+  );
+}
+
 function MirrorRow({
   item,
   today,
@@ -283,9 +292,7 @@ function MirrorRow({
       <div class="task-body">
         <div class="task-line">
           <span class="task-title">{item.title}</span>
-          <span class="tag mirror-tag">
-            {item.repo}#{item.number}
-          </span>
+          <IssueTag item={item} />
           {showProject && item.project_path && displayProject && (
             <a
               href={routeHref({ kind: "project", path: item.project_path })}
@@ -401,7 +408,7 @@ export function TaskViews({
     const thisWeek = dueEntries
       .filter((e) => e.due && diffDays(e.due, today) > 0 && diffDays(e.due, today) <= 7)
       .sort(sortEntryByUrgency);
-    const totalReady = tasks.filter((t) => t.ready).length + mirrors.filter((m) => m.ready).length;
+    const anyReady = [...tasks, ...mirrors].some((item) => item.ready);
 
     if (overdue.length + dueToday.length + thisWeek.length === 0) {
       return (
@@ -409,9 +416,9 @@ export function TaskViews({
           <p class="editorial-empty-title">All clear</p>
           <p class="editorial-empty-note">
             Nothing overdue or due this week.{" "}
-            {totalReady > 0 && (
+            {anyReady && (
               <a href="/ready" class="md-link">
-                See {totalReady} ready {totalReady === 1 ? "task" : "tasks"}
+                See ready tasks
               </a>
             )}
           </p>
@@ -442,9 +449,7 @@ export function TaskViews({
             </span>
             <div class="home-card-body">
               <div class="home-card-top">
-                <span class="tag mirror-tag">
-                  {m.repo}#{m.number}
-                </span>
+                <IssueTag item={m} />
                 {dueInfo && <span class={`meta-due ${dueInfo.tone}`}>{dueInfo.label}</span>}
               </div>
               <p class="home-card-title">{m.title}</p>
@@ -513,7 +518,6 @@ export function TaskViews({
           <section class="group">
             <div class="group-head overdue">
               <h2>Overdue</h2>
-              <span class="group-count">{overdue.length}</span>
             </div>
             <div class="home-cards">{overdue.map(renderOverdueCard)}</div>
           </section>
@@ -523,7 +527,6 @@ export function TaskViews({
           <section class="group">
             <div class="group-head">
               <h2>Today</h2>
-              <span class="group-count">{dueToday.length}</span>
             </div>
             <div class="task-list">{dueToday.map((e) => renderEntry(e))}</div>
           </section>
@@ -534,7 +537,7 @@ export function TaskViews({
             <div class="group-head">
               <h2>This week</h2>
               <a href="/ready" class="button quiet small">
-                All {totalReady} ready
+                All ready tasks
               </a>
             </div>
             <div class="task-list">{thisWeek.map((e) => renderEntry(e))}</div>
@@ -624,7 +627,6 @@ export function TaskViews({
                 <a href={sub.href} class="subgroup-link">
                   {sub.label}
                 </a>
-                <span class="subgroup-count">{sub.items.length}</span>
               </div>
               <div class="task-list">
                 {sub.items.map((e) => renderEntry(e, { hideProject: sub.hideProject, ...opts }))}
@@ -641,7 +643,6 @@ export function TaskViews({
           <section class="group">
             <div class="group-head">
               <h2>Ready</h2>
-              <span class="group-count">{ready.length}</span>
             </div>
             {renderSubgrouped(ready)}
           </section>
@@ -658,7 +659,6 @@ export function TaskViews({
                 <ChevronIcon open={showProjectWaiting} />
                 <h2>Waiting &amp; Blocked</h2>
               </span>
-              <span class="group-count">{waitingOrBlocked.length}</span>
             </button>
             {showProjectWaiting && renderSubgrouped(waitingOrBlocked, { showWaitDate: true })}
           </section>
@@ -675,7 +675,6 @@ export function TaskViews({
                 <ChevronIcon open={showProjectIcebox} />
                 <h2>Icebox</h2>
               </span>
-              <span class="group-count">{icebox.length}</span>
             </button>
             {showProjectIcebox && renderSubgrouped(icebox, { showIceboxBadge: true })}
           </section>
@@ -705,7 +704,6 @@ export function TaskViews({
                 <a href={bucket.href} class="group-link">
                   <h2>{bucket.label}</h2>
                 </a>
-                <span class="group-count">{bucket.items.length}</span>
               </div>
               <div class="task-list">
                 {bucket.items.map((e) => renderEntry(e, { hideProject: bucket.hideProject }))}
@@ -718,7 +716,6 @@ export function TaskViews({
                 <a href="/no-project" class="group-link muted">
                   <h2>No project</h2>
                 </a>
-                <span class="group-count">{direct.length}</span>
               </div>
               <div class="task-list">{direct.map((e) => renderEntry(e))}</div>
             </section>
@@ -728,7 +725,7 @@ export function TaskViews({
     }
 
     case "inbox": {
-      const items = tasks.filter((t) => t.status === "open" && t.project_id === null).sort(sortByUrgency);
+      const items = tasks.filter((t) => t.status === "open" && t.project_path === null).sort(sortByUrgency);
       if (items.length === 0) {
         return <EmptyState title="Inbox clear" note="Everything has a home." />;
       }
@@ -761,7 +758,6 @@ export function TaskViews({
             <section class="group" key={sec.title}>
               <div class={`group-head ${sec.tone ?? ""}`}>
                 <h2>{sec.title}</h2>
-                <span class="group-count">{sec.items.length}</span>
               </div>
               <div class="task-list">{sec.items.map((e) => renderEntry(e, { showWaitDate: true }))}</div>
             </section>
@@ -800,7 +796,6 @@ export function TaskViews({
                 <section class="group" key={k}>
                   <div class="group-head">
                     <h2>{k}</h2>
-                    <span class="group-count">{list.length}</span>
                   </div>
                   <div class="task-list">{list.map((e) => renderEntry(e, { showWaitDate: true }))}</div>
                 </section>
@@ -861,7 +856,6 @@ export function TaskViews({
                       <h2>{blocker ? blocker.title : blockerId}</h2>
                     </button>
                   </div>
-                  <span class="group-count">{dependents.length}</span>
                 </div>
                 <div class="task-list">{dependents.map((e) => renderEntry(e))}</div>
               </section>
@@ -905,7 +899,6 @@ export function TaskViews({
             <section class="group" key={g.label}>
               <div class="group-head">
                 <h2>{g.label}</h2>
-                <span class="group-count">{g.items.length}</span>
               </div>
               <div class="task-list">{g.items.map((t) => renderRow(t))}</div>
             </section>

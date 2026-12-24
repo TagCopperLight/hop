@@ -2,6 +2,7 @@ package io.github.tagcopperlight.hop
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -11,9 +12,12 @@ import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -24,9 +28,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -54,9 +63,30 @@ class MainActivity : AppCompatActivity() {
     private var activePairingCookie: String? = null
     private var pollRunnable: Runnable? = null
     private var pendingPath: String? = null
+    private var loadFailed = false
+    private var splashExpired = false
+
+    @Volatile
+    private var webInsets = "0,0"
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun insets(): String = webInsets
+
+        @JavascriptInterface
+        fun signedOut() {
+            mainHandler.post {
+                forgetSession()
+                showSetup(getString(R.string.error_session_revoked))
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         setContentView(R.layout.activity_main)
 
         config = ConfigStore(this)
@@ -67,7 +97,14 @@ class MainActivity : AppCompatActivity() {
         configureBackNavigation()
 
         pendingPath = extractTargetPath(intent)
-        bootstrap()
+        splash.setKeepOnScreenCondition { loadingOverlay.visibility == View.VISIBLE && !splashExpired }
+        mainHandler.postDelayed({ splashExpired = true }, MAX_SPLASH_MS)
+        bootstrap(savedInstanceState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (webView.visibility == View.VISIBLE) webView.saveState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -110,22 +147,37 @@ class MainActivity : AppCompatActivity() {
     private fun applyWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
             val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            view.updatePadding(left = bars.left, right = bars.right)
+            for (screen in listOf(setupContainer, errorOverlay)) {
+                screen.updatePadding(top = bars.top, bottom = maxOf(bars.bottom, keyboard))
+            }
+            webView.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = keyboard }
+            passInsetsToWeb(bars.top, if (keyboard > 0) 0 else bars.bottom)
             insets
         }
     }
 
+    private fun passInsetsToWeb(top: Int, bottom: Int) {
+        val density = resources.displayMetrics.density
+        val updated = "${top / density},${bottom / density}"
+        if (updated == webInsets) return
+        webInsets = updated
+        webView.evaluateJavascript("dispatchEvent(new Event('hop-insets'))", null)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
-        webView.setBackgroundColor(Color.parseColor("#1B1A1F"))
+        webView.setBackgroundColor(getColor(R.color.bg))
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
             setSupportMultipleWindows(false)
         }
+        webView.addJavascriptInterface(Bridge(), BRIDGE_NAME)
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -149,9 +201,30 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest,
                 error: WebResourceError,
             ) {
-                if (request.isForMainFrame) {
-                    showError(error.description?.toString() ?: getString(R.string.error_unreachable))
+                if (request.isForMainFrame) failLoading(error.description.toString())
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                response: WebResourceResponse,
+            ) {
+                if (request.isForMainFrame) failLoading("HTTP ${response.statusCode}")
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                loadFailed = false
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (!loadFailed && webView.visibility == View.VISIBLE) {
+                    loadingOverlay.visibility = View.GONE
                 }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                recreate()
+                return true
             }
         }
     }
@@ -172,9 +245,7 @@ class MainActivity : AppCompatActivity() {
         }
         retryButton.setOnClickListener { bootstrap() }
         changeServerButton.setOnClickListener {
-            stopPolling()
-            config.clearSession()
-            clearWebCookies()
+            forgetSession()
             showSetup(errorMessage = null)
         }
     }
@@ -184,41 +255,36 @@ class MainActivity : AppCompatActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+                    if (codeCard.isShown) {
+                        cancelPairButton.performClick()
+                    } else if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
                         webView.goBack()
                     } else {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
+                        moveTaskToBack(true)
                     }
                 }
             },
         )
     }
 
-    private fun bootstrap() {
+    private fun bootstrap(savedState: Bundle? = null) {
         val url = config.serverUrl
-        val session = config.sessionToken
-        if (url.isNullOrBlank() || session.isNullOrBlank()) {
+        if (url.isNullOrBlank() || config.sessionToken.isNullOrBlank()) {
             showSetup(errorMessage = null)
-            return
+        } else {
+            openWebApp(url, savedState)
         }
+    }
 
-        showLoading()
-        executor.execute {
-            val state = HopApi.checkSession(url, session)
-            mainHandler.post {
-                if (isDestroyed) return@post
-                when (state) {
-                    is HopApi.SessionState.Valid -> openWebApp(url)
-                    is HopApi.SessionState.Invalid -> {
-                        config.clearSession()
-                        clearWebCookies()
-                        showSetup(getString(R.string.error_session_revoked))
-                    }
-                    is HopApi.SessionState.Error -> showError(state.message)
-                }
-            }
-        }
+    private fun failLoading(detail: String) {
+        loadFailed = true
+        showError(detail)
+    }
+
+    private fun forgetSession() {
+        stopPolling()
+        config.clearSession()
+        clearWebCookies()
     }
 
     private fun startEnrollment() {
@@ -310,16 +376,12 @@ class MainActivity : AppCompatActivity() {
         activePairingCookie = null
     }
 
-    private fun openWebApp(baseUrl: String) {
+    private fun openWebApp(baseUrl: String, savedState: Bundle? = null) {
         injectWebCookies(baseUrl)
-        loadingOverlay.visibility = View.GONE
-        setupContainer.visibility = View.GONE
-        errorOverlay.visibility = View.GONE
-        webView.visibility = View.VISIBLE
-
-        val target = buildTargetUrl(baseUrl, pendingPath)
+        showLoading()
+        if (pendingPath == null && savedState != null && webView.restoreState(savedState) != null) return
+        webView.loadUrl(buildTargetUrl(baseUrl, pendingPath))
         pendingPath = null
-        webView.loadUrl(target)
     }
 
     private fun injectWebCookies(baseUrl: String) {
@@ -346,7 +408,7 @@ class MainActivity : AppCompatActivity() {
         loadingOverlay.visibility = View.VISIBLE
         setupContainer.visibility = View.GONE
         errorOverlay.visibility = View.GONE
-        webView.visibility = View.GONE
+        webView.visibility = View.VISIBLE
     }
 
     private fun showSetup(errorMessage: String?) {
@@ -421,5 +483,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PATH = "path"
         private const val POLL_INTERVAL_MS = 2_000L
+        private const val MAX_SPLASH_MS = 1_200L
+        private const val BRIDGE_NAME = "hopApp"
     }
 }

@@ -89,6 +89,11 @@ impl TestClient {
 }
 
 async fn setup() -> (String, TestClient, TestClient, tempfile::TempDir) {
+    let (_, base, rw, ro, dir) = setup_with_state().await;
+    (base, rw, ro, dir)
+}
+
+async fn setup_with_state() -> (AppState, String, TestClient, TestClient, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let rw_key = generate_key(&dir.path().join("rw.key")).unwrap();
     let ro_key = generate_key(&dir.path().join("ro.key")).unwrap();
@@ -109,11 +114,11 @@ async fn setup() -> (String, TestClient, TestClient, tempfile::TempDir) {
     );
     let store = Store::open_in_memory().unwrap();
     let state = AppState::new(store, views);
-    let addr = spawn_test_server(state).await.unwrap();
+    let addr = spawn_test_server(state.clone()).await.unwrap();
     let base = format!("http://{addr}");
     let rw = TestClient::new(base.clone(), "cli", rw_key);
     let ro = TestClient::new(base.clone(), "reader", ro_key);
-    (base, rw, ro, dir)
+    (state, base, rw, ro, dir)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -351,4 +356,40 @@ async fn recurrence_and_idempotent_create() {
     assert_eq!(cleared.wait_until, None);
     assert_eq!(cleared.recurrence, None);
     assert_eq!(cleared.body, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn change_events_carry_the_changed_task() {
+    let (state, _base, rw, _ro, _dir) = setup_with_state().await;
+    let create = |title: &str| {
+        let (status, body) = rw.send(
+            "POST",
+            "/v1/tasks",
+            Some(&CreateTask {
+                title: title.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(status, 201);
+        serde_json::from_str::<Task>(&body).unwrap()
+    };
+    let blocker = create("Blocker");
+    let task = create("Blocked");
+
+    let mut events = state.events.subscribe();
+    let path = format!("/v1/tasks/{}", task.id);
+    let (status, _) = rw.send(
+        "POST",
+        &format!("{path}/dependencies"),
+        Some(&serde_json::json!({ "blocker_id": blocker.id })),
+    );
+    assert_eq!(status, 204);
+    let updated = events.try_recv().unwrap();
+    assert_eq!(updated.kind, "task.updated");
+    assert_eq!(updated.task.unwrap().depends_on, [blocker.id]);
+
+    let (status, _) = rw.send::<()>("DELETE", &path, None);
+    assert_eq!(status, 204);
+    let deleted = events.try_recv().unwrap();
+    assert_eq!((deleted.id, deleted.task), (task.id, None));
 }

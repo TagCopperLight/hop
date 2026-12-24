@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::config::AuthorizedView;
-use crate::db::{Store, StoreError, parse_optional_date_override, validate_view};
+use crate::db::{Store, StoreError, parse_optional_date_override, today_utc, validate_view};
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 
@@ -47,6 +47,15 @@ impl AppState {
         let _ = self.events.send(ChangeEvent {
             kind: kind.to_string(),
             id,
+            task: None,
+        });
+    }
+
+    fn emit_task(&self, kind: &str, task: &Task) {
+        let _ = self.events.send(ChangeEvent {
+            kind: kind.to_string(),
+            id: task.id,
+            task: Some(task.clone()),
         });
     }
 }
@@ -205,7 +214,7 @@ async fn create_task(
         let store = state.store.lock().unwrap();
         store.create_task(input, today)?
     };
-    state.emit("task.created", task.id);
+    state.emit_task("task.created", &task);
     Ok((StatusCode::CREATED, Json(task)))
 }
 
@@ -232,7 +241,7 @@ async fn update_task(
         let store = state.store.lock().unwrap();
         store.update_task(id, patch, today)?
     };
-    state.emit("task.updated", task.id);
+    state.emit_task("task.updated", &task);
     Ok(Json(task))
 }
 
@@ -259,9 +268,9 @@ async fn complete_task(
         let store = state.store.lock().unwrap();
         store.complete_task(id, today)?
     };
-    state.emit("task.completed", res.task.id);
+    state.emit_task("task.completed", &res.task);
     if let Some(next) = &res.next_occurrence {
-        state.emit("task.created", next.id);
+        state.emit_task("task.created", next);
     }
     Ok(Json(res))
 }
@@ -277,7 +286,7 @@ async fn reopen_task(
         let store = state.store.lock().unwrap();
         store.reopen_task(id, today)?
     };
-    state.emit("task.updated", task.id);
+    state.emit_task("task.updated", &task);
     Ok(Json(task))
 }
 
@@ -286,11 +295,12 @@ async fn add_dependency(
     Path(id): Path<Uuid>,
     Json(body): Json<AddDependency>,
 ) -> Result<StatusCode, ApiError> {
-    {
+    let task = {
         let store = state.store.lock().unwrap();
         store.add_dependency(id, body.blocker_id)?;
-    }
-    state.emit("task.updated", id);
+        store.get_task(id, today_utc())?
+    };
+    state.emit_task("task.updated", &task);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -298,11 +308,12 @@ async fn remove_dependency(
     State(state): State<AppState>,
     Path((id, blocker_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    {
+    let task = {
         let store = state.store.lock().unwrap();
         store.remove_dependency(id, blocker_id)?;
-    }
-    state.emit("task.updated", id);
+        store.get_task(id, today_utc())?
+    };
+    state.emit_task("task.updated", &task);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -411,16 +422,9 @@ async fn stream_events(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let rx = state.events.subscribe();
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-        loop {
-            match rx.recv().await {
-                Ok(event) => {
-                    let payload = serde_json::to_string(&event).unwrap_or_default();
-                    return Some((Ok(Event::default().event(event.kind).data(payload)), rx));
-                }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(broadcast::error::RecvError::Closed) => return None,
-            }
-        }
+        let event = rx.recv().await.ok()?;
+        let payload = serde_json::to_string(&event).unwrap_or_default();
+        Some((Ok(Event::default().event(event.kind).data(payload)), rx))
     });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }

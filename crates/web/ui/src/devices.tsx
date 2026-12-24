@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { del, post } from "./api";
 import { ago } from "./dates";
+import { closeOverlay, openOverlay } from "./router";
 import type { Device } from "./types";
 import { AutoFocusInput, Button, Confirm, EyeIcon, PenIcon, Seg, Sheet, toastOk } from "./ui";
 
@@ -8,11 +9,11 @@ interface DevicesPageProps {
   devices: Device[];
   currentDeviceId: string | undefined;
   canAct: boolean;
+  adding: boolean;
   onChanged: () => Promise<void>;
 }
 
-export function DevicesPage({ devices, currentDeviceId, canAct, onChanged }: DevicesPageProps) {
-  const [adding, setAdding] = useState(false);
+export function DevicesPage({ devices, currentDeviceId, canAct, adding, onChanged }: DevicesPageProps) {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [access, setAccess] = useState<"rw" | "ro">("rw");
@@ -28,7 +29,7 @@ export function DevicesPage({ devices, currentDeviceId, canAct, onChanged }: Dev
     setCode("");
     setName("");
     setAccess("rw");
-    setAdding(false);
+    closeOverlay();
     await onChanged();
     toastOk("Device approved");
   }
@@ -48,7 +49,7 @@ export function DevicesPage({ devices, currentDeviceId, canAct, onChanged }: Dev
       <div class="section-head">
         <h2>Signed-in devices</h2>
         {canAct && (
-          <Button class="primary" onClick={() => setAdding(true)}>
+          <Button class="primary" onClick={() => openOverlay({ kind: "add-device" })}>
             Add a device
           </Button>
         )}
@@ -82,7 +83,7 @@ export function DevicesPage({ devices, currentDeviceId, canAct, onChanged }: Dev
       </div>
 
       {adding && (
-        <Sheet label="Add a device" close={() => setAdding(false)}>
+        <Sheet label="Add a device" close={closeOverlay}>
           <h2 class="sheet-heading">Add a device</h2>
           <p class="sheet-text">
             Enter the 8-character code shown on the new browser to let it register a passkey.

@@ -11,12 +11,6 @@ object HopApi {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
 
-    sealed class SessionState {
-        data object Valid : SessionState()
-        data object Invalid : SessionState()
-        data class Error(val message: String) : SessionState()
-    }
-
     data class PairStartResult(
         val code: String,
         val approved: Boolean,
@@ -50,22 +44,6 @@ object HopApi {
             withScheme
         } catch (_: Exception) {
             null
-        }
-    }
-
-    fun checkSession(baseUrl: String, sessionToken: String): SessionState {
-        return try {
-            val conn = open("$baseUrl/api/me", "GET")
-            conn.setRequestProperty("Authorization", "Bearer $sessionToken")
-            val code = conn.responseCode
-            conn.disconnect()
-            when (code) {
-                200 -> SessionState.Valid
-                401 -> SessionState.Invalid
-                else -> SessionState.Error("HTTP $code")
-            }
-        } catch (e: Exception) {
-            SessionState.Error(e.message ?: "Network error")
         }
     }
 

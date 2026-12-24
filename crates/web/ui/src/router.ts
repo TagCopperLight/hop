@@ -9,6 +9,18 @@ export type Route =
   | { kind: "no-project" }
   | { kind: "project"; path: string };
 
+export type Overlay =
+  | { kind: "task"; id: string }
+  | { kind: "issue"; id: string }
+  | { kind: "menu" }
+  | { kind: "capture" }
+  | { kind: "add-device" };
+
+export interface Place {
+  route: Route;
+  overlay: Overlay | null;
+}
+
 const VIEWS: ViewKind[] = ["ready", "inbox", "due", "waiting", "blocked", "icebox", "done"];
 
 export function parseRoute(pathname: string): Route {
@@ -48,19 +60,59 @@ export function routeHref(route: Route): string {
   }
 }
 
-type Listener = (pathname: string) => void;
-const listeners = new Set<Listener>();
-
-function emit() {
-  const path = window.location.pathname;
-  for (const fn of listeners) fn(path);
+function parseOverlay(search: string): Overlay | null {
+  const params = new URLSearchParams(search);
+  for (const kind of ["task", "issue"] as const) {
+    const id = params.get(kind);
+    if (id) return { kind, id };
+  }
+  for (const kind of ["menu", "capture", "add-device"] as const) {
+    if (params.has(kind)) return { kind };
+  }
+  return null;
 }
 
-export function go(href: string, replace = false) {
-  if (replace) history.replaceState(null, "", href);
+const overlayQuery = (overlay: Overlay) =>
+  `?${new URLSearchParams({ [overlay.kind]: "id" in overlay ? overlay.id : "" })}`;
+
+const currentPlace = (): Place => ({
+  route: parseRoute(window.location.pathname),
+  overlay: parseOverlay(window.location.search),
+});
+
+const overlaysBelow = () => (history.state as { overlays?: number } | null)?.overlays ?? 0;
+
+const listeners = new Set<(place: Place) => void>();
+let closing = false;
+
+function emit() {
+  closing = false;
+  const place = currentPlace();
+  for (const fn of listeners) fn(place);
+}
+
+export function go(href: string) {
+  if (currentPlace().overlay) history.replaceState(null, "", href);
   else history.pushState(null, "", href);
   emit();
-  if (!replace) window.scrollTo(0, 0);
+  window.scrollTo(0, 0);
+}
+
+export function openOverlay(overlay: Overlay) {
+  history.pushState({ overlays: overlaysBelow() + 1 }, "", window.location.pathname + overlayQuery(overlay));
+  emit();
+}
+
+export function closeOverlay() {
+  if (closing || !currentPlace().overlay) return;
+  const overlays = overlaysBelow();
+  if (overlays > 0) {
+    closing = true;
+    history.go(-overlays);
+  } else {
+    history.replaceState(null, "", window.location.pathname);
+    emit();
+  }
 }
 
 window.addEventListener("popstate", emit);
@@ -72,18 +124,19 @@ document.addEventListener("click", (event) => {
   }
   event.preventDefault();
   const href = link.getAttribute("href");
-  if (href && href !== window.location.pathname) {
-    go(href);
-  }
+  if (!href) return;
+  if (href !== window.location.pathname) go(href);
+  else if (currentPlace().overlay) closeOverlay();
+  else window.scrollTo({ top: 0, behavior: "smooth" });
 });
 
-export function useRoute(): Route {
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+export function usePlace(): Place {
+  const [place, setPlace] = useState(currentPlace);
   useEffect(() => {
-    listeners.add(setPathname);
+    listeners.add(setPlace);
     return () => {
-      listeners.delete(setPathname);
+      listeners.delete(setPlace);
     };
   }, []);
-  return parseRoute(pathname);
+  return place;
 }

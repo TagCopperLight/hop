@@ -81,10 +81,16 @@ async fn github_mirror_sync_and_removal() {
     };
 
     let today: Date = "2026-12-08".parse().unwrap();
+    let mut events = state.events.subscribe();
     let count = sync_github_once(&cfg, Some("test-token"), &state)
         .await
         .unwrap();
     assert_eq!(count, 2);
+    assert_eq!(events.try_recv().unwrap().kind, "mirrors.synced");
+    sync_github_once(&cfg, Some("test-token"), &state)
+        .await
+        .unwrap();
+    assert!(events.try_recv().is_err());
 
     let all: Vec<MirroredItem> = state
         .store
