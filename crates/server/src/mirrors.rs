@@ -130,13 +130,15 @@ pub async fn sync_github_once(
 
     let items: Vec<MirroredItem> = by_id.into_values().collect();
     let count = items.len();
-    {
+    let changed = {
         let store = state.store.lock().unwrap();
         store
             .replace_mirrors("github", &items)
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            .map_err(|e| anyhow::anyhow!("{e}"))?
+    };
+    if changed {
+        state.emit("mirrors.synced", Uuid::nil());
     }
-    state.emit("mirrors.synced", Uuid::nil());
     Ok(count)
 }
 

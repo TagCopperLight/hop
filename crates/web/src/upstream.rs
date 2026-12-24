@@ -5,6 +5,8 @@ use axum::response::{IntoResponse, Response};
 use hop_api::keys::{HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, PrivateKey, sign_request};
 use jiff::Timestamp;
 
+use crate::cache;
+
 #[derive(Clone)]
 pub struct Upstream {
     base_url: String,
@@ -29,6 +31,7 @@ impl Upstream {
         &self,
         method: Method,
         path_and_query: &str,
+        request: &HeaderMap,
         body: Vec<u8>,
     ) -> Result<Response> {
         let ts = Timestamp::now().as_second();
@@ -48,15 +51,21 @@ impl Upstream {
         }
         let resp = req.send().await?;
         let status = StatusCode::from_u16(resp.status().as_u16())?;
-        let content_type = resp.headers().get(reqwest::header::CONTENT_TYPE).cloned();
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .cloned()
+            .unwrap_or(HeaderValue::from_static("application/octet-stream"));
         let bytes = resp.bytes().await?;
-        let mut out = (status, bytes).into_response();
-        if let Some(ct) = content_type
-            && let Ok(val) = HeaderValue::from_bytes(ct.as_bytes())
-        {
-            out.headers_mut().insert(header::CONTENT_TYPE, val);
+        if method == Method::GET && status == StatusCode::OK {
+            return Ok(cache::respond(
+                request,
+                bytes.to_vec(),
+                content_type,
+                cache::REVALIDATE_PRIVATELY,
+            ));
         }
-        Ok(out)
+        Ok((status, [(header::CONTENT_TYPE, content_type)], bytes).into_response())
     }
 
     pub async fn forward_sse(&self) -> Result<Response> {

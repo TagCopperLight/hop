@@ -556,7 +556,8 @@ impl Store {
         Ok(())
     }
 
-    pub fn replace_mirrors(&self, source: &str, items: &[MirroredItem]) -> StoreResult<()> {
+    pub fn replace_mirrors(&self, source: &str, items: &[MirroredItem]) -> StoreResult<bool> {
+        let before = self.mirror_contents()?;
         self.conn
             .execute("DELETE FROM mirrors WHERE source = ?1", params![source])?;
         for item in items {
@@ -581,7 +582,15 @@ impl Store {
                 ],
             )?;
         }
-        Ok(())
+        Ok(self.mirror_contents()? != before)
+    }
+
+    fn mirror_contents(&self) -> StoreResult<Vec<MirroredItem>> {
+        let mut items = self.list_mirrors(None, true, today_utc())?;
+        for item in &mut items {
+            item.synced_at.clear();
+        }
+        Ok(items)
     }
 
     pub fn list_mirrors(
