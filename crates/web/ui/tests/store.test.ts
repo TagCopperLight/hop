@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import type { Data } from "../src/store";
 import type { Task } from "../src/types";
 
@@ -37,8 +37,30 @@ const kept = new Map<string, string>([
 let respond: (method: string, path: string) => Response | Promise<Response> = () => new Response("{}");
 const sent: string[] = [];
 
+class LiveEvents extends EventTarget {
+  static readonly CLOSED = 2;
+  static readonly all: LiveEvents[] = [];
+  readyState = 1;
+  onopen?: () => void;
+  constructor() {
+    super();
+    LiveEvents.all.push(this);
+  }
+  close() {
+    this.readyState = LiveEvents.CLOSED;
+  }
+}
+
 Object.assign(globalThis, {
-  window: globalThis,
+  window: {
+    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms / 1000),
+    setInterval: (run: () => void, ms: number) => setInterval(run, ms / 1000),
+    clearTimeout,
+    clearInterval,
+    addEventListener() {},
+  },
+  document: Object.assign(new EventTarget(), { hidden: false }),
+  EventSource: LiveEvents,
   localStorage: {
     getItem: (key: string) => kept.get(key) ?? null,
     setItem: (key: string, value: string) => kept.set(key, value),
@@ -50,7 +72,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { change, derive } = await import("../src/store");
+const { change, derive, start } = await import("../src/store");
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 const unsent = () => JSON.parse(kept.get("hop.unsent") ?? "[]") as { kind: string; patch?: unknown }[];
@@ -100,4 +122,30 @@ test("changes survive a lost connection, in order, with edits merged", async () 
     { kind: "complete-task", id: "a" },
     { kind: "patch-task", id: "a", patch: { title: "one", due: TODAY } },
   ]);
+});
+
+test("a failed load is tried again, and a silent live connection is replaced", async () => {
+  const answers: Record<string, unknown> = { "/api/me": { device: { id: "me", name: "Phone", acts: true } } };
+  const loads = () => sent.filter((line) => line === "GET /api/me").length;
+  respond = () => Promise.reject(new TypeError("offline"));
+  start();
+  LiveEvents.all[0].onopen!();
+  await settled();
+  const failed = loads();
+  respond = (method, path) =>
+    method === "GET" ? Response.json(answers[path] ?? []) : new Response("no", { status: 400 });
+  await Bun.sleep(20);
+  expect(loads()).toBeGreaterThan(failed);
+  expect(LiveEvents.all).toHaveLength(1);
+
+  const now = Date.now();
+  const clock = spyOn(Date, "now").mockImplementation(() => now + 40_000);
+  LiveEvents.all[0].dispatchEvent(new Event("ping"));
+  clock.mockImplementation(() => now + 80_000);
+  await Bun.sleep(30);
+  expect(LiveEvents.all).toHaveLength(1);
+  clock.mockImplementation(() => now + 90_000);
+  await Bun.sleep(30);
+  expect(LiveEvents.all).toHaveLength(2);
+  clock.mockRestore();
 });

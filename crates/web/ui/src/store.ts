@@ -53,6 +53,8 @@ const UNSENT_KEY = "hop.unsent";
 const SAVE_DELAY_MS = 500;
 const OFFLINE_AFTER_MS = 6000;
 const RETRY_MS = 5000;
+const SILENCE_MS = 45_000;
+const WATCH_MS = 10_000;
 const TASK_EVENTS = ["task.created", "task.updated", "task.completed", "task.deleted"];
 const OTHER_EVENTS = ["project.created", "project.updated", "mirrors.synced"];
 
@@ -72,6 +74,9 @@ let saveTimer = 0;
 let offlineTimer = 0;
 let connectTimer = 0;
 let sendTimer = 0;
+let loadTimer = 0;
+let watchTimer = 0;
+let heardAt = 0;
 
 let snapshot = takeSnapshot();
 const listeners = new Set<(snapshot: Snapshot) => void>();
@@ -336,6 +341,7 @@ export async function load() {
     loadAgain = true;
     return;
   }
+  window.clearTimeout(loadTimer);
   loading = true;
   do {
     loadAgain = false;
@@ -352,8 +358,12 @@ export async function load() {
     }
     const failed = [who, tasks, projects, mirrors].find((result) => result.status === "rejected");
     if (failed) {
-      if (isUnreachable(failed.reason)) goingOffline();
-      else toastErr(failed.reason);
+      if (isUnreachable(failed.reason)) {
+        goingOffline();
+        if (source) loadTimer = window.setTimeout(catchUp, RETRY_MS);
+      } else {
+        toastErr(failed.reason);
+      }
       break;
     }
     if (who.status !== "fulfilled" || tasks.status !== "fulfilled") break;
@@ -407,7 +417,13 @@ function connect() {
   disconnect();
   const events = new EventSource("/api/events");
   source = events;
+  heard();
+  watchTimer = window.setInterval(() => {
+    if (Date.now() - heardAt > SILENCE_MS) resume();
+  }, WATCH_MS);
+  events.addEventListener("ping", heard);
   events.onopen = () => {
+    heard();
     setReachable();
     void catchUp();
   };
@@ -417,6 +433,7 @@ function connect() {
   };
   for (const kind of TASK_EVENTS) {
     events.addEventListener(kind, (message) => {
+      heard();
       const { id, task } = JSON.parse(message.data) as TaskEvent;
       if (task) {
         mergeTask(task);
@@ -430,8 +447,14 @@ function connect() {
   for (const kind of OTHER_EVENTS) events.addEventListener(kind, () => void load());
 }
 
+function heard() {
+  heardAt = Date.now();
+}
+
 function disconnect() {
   window.clearTimeout(connectTimer);
+  window.clearTimeout(loadTimer);
+  window.clearInterval(watchTimer);
   source?.close();
   source = null;
 }

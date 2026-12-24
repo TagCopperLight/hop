@@ -1,11 +1,14 @@
 use anyhow::Result;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::TryStreamExt;
 use hop_api::keys::{HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_VIEW, PrivateKey, sign_request};
 use jiff::Timestamp;
 
 use crate::cache;
+
+const PING: &[u8] = b"event: ping\ndata: {}\n\n";
 
 #[derive(Clone)]
 pub struct Upstream {
@@ -88,7 +91,15 @@ impl Upstream {
             HeaderValue::from_static("text/event-stream"),
         );
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        let stream = resp.bytes_stream();
+        let stream = resp.bytes_stream().map_ok(with_ping);
         Ok((status, headers, Body::from_stream(stream)).into_response())
+    }
+}
+
+fn with_ping(chunk: Bytes) -> Bytes {
+    if chunk.ends_with(b"\n\n") {
+        [&chunk, PING].concat().into()
+    } else {
+        chunk
     }
 }

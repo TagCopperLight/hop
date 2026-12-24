@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
 
 use hop_api::keys::generate_key;
 use hop_api::{CreateTask, Task};
@@ -132,6 +133,12 @@ async fn pairing_proxy_and_static_assets() {
         )
     };
 
+    let events = agent
+        .get(&format!("{base}/api/events"))
+        .header("cookie", &ro_cookie)
+        .call()
+        .unwrap();
+
     let mut created = agent
         .post(&format!("{base}/api/tasks"))
         .header("cookie", &rw_cookie)
@@ -148,6 +155,14 @@ async fn pairing_proxy_and_static_assets() {
     assert_eq!(created.status().as_u16(), 201);
     let task: Task = serde_json::from_str(&created.body_mut().read_to_string().unwrap()).unwrap();
     assert_eq!(task.title, "Created via hop-web");
+
+    let names: Vec<String> = BufReader::new(events.into_body().into_reader())
+        .lines()
+        .map(|line| line.unwrap())
+        .filter(|line| line.starts_with("event:"))
+        .take(2)
+        .collect();
+    assert_eq!(names, ["event: task.created", "event: ping"]);
 
     let mut listed = agent
         .get(&format!("{base}/api/tasks?view=ready"))
