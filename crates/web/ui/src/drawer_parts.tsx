@@ -189,6 +189,7 @@ export function BlockerPanel({
             <input
               type="text"
               class="dep-add-input"
+              autocomplete="off"
               placeholder="+ Add blocker…"
               value={query}
               onFocus={() => setOpen(true)}

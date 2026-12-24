@@ -28,3 +28,5 @@ Every view authenticates to the server with an Ed25519 key pair. The server list
 ## Tests
 
 `./ci.sh` runs everything CI runs: the comment lint, fmt, clippy with `-D warnings` and the tests. Run it before saying something works.
+
+`cargo run -p hop-web --example mock` serves the web app with made-up tasks covering every state, and prints a sign-in link for each kind of session. It takes an optional port. Add a task there when you add a state.

@@ -141,6 +141,7 @@ export function CaptureBar({ inputRef, route, projects, today, inSheet = false }
           class="capture-input"
           type="text"
           enterkeyhint="done"
+          autocomplete="off"
           placeholder={placeholder}
           value={title}
           onFocus={() => setExpanded(true)}

@@ -57,11 +57,11 @@ async fn main() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let full = instance(&dir.path().join("full"), port, seed).await?;
     let empty = instance(&dir.path().join("empty"), port + 1, |_, _| Ok(())).await?;
-    println!("Every state:  http://localhost:{port}/mock/full");
-    println!("Read-only:    http://localhost:{port}/mock/read-only");
-    println!("Signed out:   http://localhost:{port}/mock/signed-out");
-    println!("New device:   http://localhost:{port}/mock/new-device");
-    println!("No tasks:     http://localhost:{}/mock/full", port + 1);
+    println!("Every state:  http://localhost:{port}/api/mock/full");
+    println!("Read-only:    http://localhost:{port}/api/mock/read-only");
+    println!("Signed out:   http://localhost:{port}/api/mock/signed-out");
+    println!("New device:   http://localhost:{port}/api/mock/new-device");
+    println!("No tasks:     http://localhost:{}/api/mock/full", port + 1);
     tokio::try_join!(full, empty)?;
     Ok(())
 }
@@ -111,10 +111,10 @@ async fn instance(
         get(async move || enter(&cookies))
     };
     let router = Router::new()
-        .route("/mock/full", sign_in(&laptop_token, &laptop_session))
-        .route("/mock/read-only", sign_in(&wall_token, &wall_session))
-        .route("/mock/signed-out", sign_in(&laptop_token, ""))
-        .route("/mock/new-device", sign_in("", ""))
+        .route("/api/mock/full", sign_in(&laptop_token, &laptop_session))
+        .route("/api/mock/read-only", sign_in(&wall_token, &wall_session))
+        .route("/api/mock/signed-out", sign_in(&laptop_token, ""))
+        .route("/api/mock/new-device", sign_in("", ""))
         .merge(hop_web::router(app));
     Ok(async move { Ok(axum::serve(listener, router).await?) })
 }
