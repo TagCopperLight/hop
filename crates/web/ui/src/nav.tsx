@@ -1,8 +1,9 @@
+import type { ComponentType } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { closeOverlay, openOverlay, routeHref, type Route } from "./router";
 import type { Data } from "./store";
 import type { MirroredItem, Project, Task } from "./types";
-import { ChevronIcon, PlusIcon, SettingsIcon, Sheet } from "./ui";
+import { ChevronIcon, HomeIcon, IceboxIcon, MoreIcon, PlusIcon, ReadyIcon, SettingsIcon, Sheet } from "./ui";
 
 interface ProjectNode {
   path: string;
@@ -272,12 +273,11 @@ export function MenuSheet({ nav }: { nav: Navigation }) {
   );
 }
 
-function Tab({ nav, view }: { nav: Navigation; view: View }) {
-  const count = view.count ? nav.counts[view.count] : 0;
+function Tab({ nav, view, Icon }: { nav: Navigation; view: View; Icon: ComponentType }) {
   return (
     <a href={view.href} class={nav.here === view.href ? "active" : ""}>
+      <Icon />
       <span>{view.label}</span>
-      {count > 0 && <em class="bar-badge">{count}</em>}
     </a>
   );
 }
@@ -286,8 +286,8 @@ export function MobileBar({ nav, canCapture }: { nav: Navigation; canCapture: bo
   const elsewhere = ![HOME, READY, ICEBOX].some((view) => view.href === nav.here);
   return (
     <nav class="mobile-bar" aria-label="Primary views">
-      <Tab nav={nav} view={HOME} />
-      <Tab nav={nav} view={READY} />
+      <Tab nav={nav} view={HOME} Icon={HomeIcon} />
+      <Tab nav={nav} view={READY} Icon={ReadyIcon} />
       {canCapture && (
         <button
           type="button"
@@ -295,11 +295,14 @@ export function MobileBar({ nav, canCapture }: { nav: Navigation; canCapture: bo
           aria-label="Add a task"
           onClick={() => openOverlay({ kind: "capture" })}
         >
-          <PlusIcon />
+          <span class="bar-add-face">
+            <PlusIcon />
+          </span>
         </button>
       )}
-      <Tab nav={nav} view={ICEBOX} />
+      <Tab nav={nav} view={ICEBOX} Icon={IceboxIcon} />
       <button type="button" class={elsewhere ? "active" : ""} onClick={() => openOverlay({ kind: "menu" })}>
+        <MoreIcon />
         <span>More</span>
       </button>
     </nav>

@@ -268,7 +268,7 @@ export function TaskDrawer({ task, data, today, canAct, onToggleDone }: TaskDraw
 
       {(unlocks.length > 0 || unlocksMirrors.length > 0) && (
         <div class="drawer-section">
-          <label class="field-label">Unlocks ({unlocks.length + unlocksMirrors.length})</label>
+          <label class="field-label">Unlocks</label>
           <div class="dep-panel">
             {unlocks.map((child) => (
               <div class="dep-row" key={child.id}>

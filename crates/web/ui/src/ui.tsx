@@ -142,11 +142,17 @@ export const GitHubIssueIcon = () => (
   </svg>
 );
 
-export const PlusIcon = () => (
-  <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-    <path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+const TabIcon = ({ path }: { path: string }) => (
+  <svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true">
+    <path d={path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 );
+
+export const HomeIcon = () => <TabIcon path="M3.5 9L10 3.5 16.5 9v7.5H12V12H8v4.5H3.5z" />;
+export const ReadyIcon = () => <TabIcon path="M10 3a7 7 0 110 14 7 7 0 010-14M7 10.2l2.1 2.1 4-4.4" />;
+export const IceboxIcon = () => <TabIcon path="M10 3v14M3.9 6.5l12.2 7M16.1 6.5l-12.2 7" />;
+export const MoreIcon = () => <TabIcon path="M3.5 6h13M3.5 10h13M3.5 14h13" />;
+export const PlusIcon = () => <TabIcon path="M10 4v12M4 10h12" />;
 
 export const RepeatIcon = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
