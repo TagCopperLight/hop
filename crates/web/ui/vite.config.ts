@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
 import preact from "@preact/preset-vite";
 
+const OFFLINE_SHARED = /\.(svg|webmanifest)$/;
 const OFFLINE_ASSETS = /\.(js|css)$|-latin-(wght|400)-.*\.woff2$/;
 
 function offlineShell(): Plugin {
@@ -12,7 +13,7 @@ function offlineShell(): Plugin {
     enforce: "post",
     generateBundle(_, bundle) {
       const built = Object.keys(bundle).filter((name) => OFFLINE_ASSETS.test(name));
-      const shared = readdirSync("public");
+      const shared = readdirSync("public").filter((name) => OFFLINE_SHARED.test(name));
       const source = readFileSync("sw.js", "utf8");
       const hash = createHash("sha256").update(source).update(readFileSync("index.html")).update(built.join());
       for (const name of shared) hash.update(readFileSync(`public/${name}`));

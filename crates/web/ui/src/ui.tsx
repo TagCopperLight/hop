@@ -424,7 +424,7 @@ export function Sheet({
     const el = sheetRef.current;
     const bg = backdropRef.current;
     if (!el || !bg) return;
-    const narrow = window.matchMedia("(max-width: 760px)");
+    const narrow = window.matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");
     let startY = 0;
     let startTime = 0;
     let canDrag = false;

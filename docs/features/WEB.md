@@ -27,7 +27,7 @@ Each task opens a detail view for its optional Markdown body, dates, recurrence,
 
 ### On a phone
 
-A bottom bar holds Home, Ready, Icebox and the other views, with a `+` button in the middle that captures a task from anywhere. Details, pickers and menus open as sheets from the bottom and close with a swipe down or the back gesture. Titles wrap instead of being cut.
+Upright or sideways, a bottom bar holds Home, Ready, Icebox and the other views, with a `+` button in the middle that captures a task from anywhere. Details, pickers and menus open as sheets from the bottom and close with a swipe down or the back gesture. Titles wrap instead of being cut.
 
 ### Slow and lost connections
 

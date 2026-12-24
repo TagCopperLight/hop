@@ -20,6 +20,8 @@
   --bar: 54px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --radius: 12px;
   --fade: 120ms ease;
 }
@@ -2465,11 +2467,10 @@ a.tag:hover {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .shell {
     display: block;
-    padding-top: var(--safe-top);
-    padding-bottom: calc(var(--bar) + var(--safe-bottom));
+    padding: var(--safe-top) var(--safe-right) calc(var(--bar) + var(--safe-bottom)) var(--safe-left);
   }
 
   .shell::before {
@@ -2526,7 +2527,7 @@ a.tag:hover {
     display: flex;
     align-items: center;
     height: calc(var(--bar) + var(--safe-bottom));
-    padding: 0 8px var(--safe-bottom);
+    padding: 0 calc(8px + var(--safe-right)) var(--safe-bottom) calc(8px + var(--safe-left));
     background: var(--bg);
     border-top: 1px solid var(--line-soft);
     touch-action: none;
@@ -2744,7 +2745,7 @@ a.tag:hover {
     border-top: 1px solid var(--line);
     border-radius: 18px 18px 0 0;
     --pad: 20px;
-    padding-top: 10px;
+    padding: 10px calc(var(--pad) + var(--safe-right)) calc(var(--pad) + var(--safe-bottom)) calc(var(--pad) + var(--safe-left));
     animation: rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
